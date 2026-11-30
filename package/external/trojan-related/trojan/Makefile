@@ -83,6 +83,8 @@ define Package/trojan/install
 	$(INSTALL_DIR) $(1)/etc/init.d
 	$(INSTALL_BIN) ./files/trojan.init $(1)/etc/init.d/trojan
 	$(INSTALL_CONF) $(PKG_INSTALL_DIR)/etc/trojan/config.json $(1)/etc/trojan.json
+	$(INSTALL_DIR) $(1)/lib/upgrade/keep.d
+	$(INSTALL_DATA) ./files/keep $(1)/lib/upgrade/keep.d/trojan
 endef
 
 define Package/trojan/conffiles
