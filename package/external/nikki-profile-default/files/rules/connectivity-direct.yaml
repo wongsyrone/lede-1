@@ -1,0 +1,7 @@
+# 系统联网检测 / Captive portal 认证页；未联网时也需要能解析到真实 IP，不能等待代理握手。
+payload:
+  - '+.msftconnecttest.com'
+  - '+.msftncsi.com'
+  - 'detectportal.firefox.com'
+  - 'connectivitycheck.gstatic.com'
+  - 'captive.apple.com'

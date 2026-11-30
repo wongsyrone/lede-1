@@ -1,0 +1,80 @@
+# 纯 fake-ip-filter 豁免清单：仅要求返回真实 IP，不改变 DNS 上游或业务路由。
+# 不进入 rules:，只做 DNS 定向。
+payload:
+  # ── 反向 PTR / 本机 ──
+  - "+.arpa"
+  - localhost
+
+  # ── STUN / TURN（P2P / 实时通讯打洞需要真 IP）──
+  - "stun.*.*.*"
+  - "stun.*.*"
+  - "turn.*.*.*"
+  - "turn.*.*"
+
+  # ── NTP 时间同步（fake-ip 会破坏时间校准）──
+  - time.windows.com
+  - time.nist.gov
+  - time.apple.com
+  - time.asia.apple.com
+  - "+.ntp.org.cn"
+  - "+.pool.ntp.org"
+  - time1.cloud.tencent.com
+  - time.ustc.edu.cn
+  - ntp.ubuntu.com
+  - ntp.aliyun.com
+  - ntp1.aliyun.com
+  - ntp2.aliyun.com
+  - ntp3.aliyun.com
+  - ntp4.aliyun.com
+  - ntp5.aliyun.com
+  - ntp6.aliyun.com
+  - ntp7.aliyun.com
+  - time1.aliyun.com
+  - time2.aliyun.com
+  - time3.aliyun.com
+  - time4.aliyun.com
+  - time5.aliyun.com
+  - time6.aliyun.com
+  - time7.aliyun.com
+  - "+.time.edu.cn"
+  - time1.apple.com
+  - time2.apple.com
+  - time3.apple.com
+  - time4.apple.com
+  - time5.apple.com
+  - time6.apple.com
+  - time7.apple.com
+  - time1.google.com
+  - time2.google.com
+  - time3.google.com
+  - time4.google.com
+  - time.cloudflare.com
+
+  # ── 国内音乐 / QQ 登录窄主机（仅特定主机免 fake-IP；全后缀 DNS 定向见 dns1-domain-cn-real-ip）──
+  - musicapi.taihe.com
+  - music.taihe.com
+  - songsearch.kugou.com
+  - trackercdn.kugou.com
+  - api-jooxtt.sanook.com
+  - api.joox.com
+  - joox.com
+  - "+.y.qq.com"
+  - streamoc.music.tc.qq.com
+  - mobileoc.music.tc.qq.com
+  - isure.stream.qqmusic.qq.com
+  - dl.stream.qqmusic.qq.com
+  - aqqmusic.tc.qq.com
+  - amobile.music.tc.qq.com
+  - "+.music.migu.cn"
+  - localhost.ptlogin2.qq.com
+
+  # ── 主机游戏 NAT 打洞（Switch / PSN / Xbox Live）──
+  - "*.*.*.srv.nintendo.net"
+  - "*.*.stun.playstation.net"
+  - "xbox.*.*.microsoft.com"
+  - "*.ipv6.microsoft.com"
+  - "*.*.xboxlive.com"
+  - speedtest.cros.wr.pvp.net
+
+  # ── Wi-Fi Calling（3GPP IMS，与 UK/HK/DE/US-wifi-call 规则集配合）──
+  - "+.3gppnetwork.org"

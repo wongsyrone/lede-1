@@ -1,0 +1,4 @@
+# 内网域名（.lan/.local）；fake-ip-filter 与 nameserver-policy 共用，避免同一清单两处维护。
+payload:
+  - '+.lan'
+  - '+.local'

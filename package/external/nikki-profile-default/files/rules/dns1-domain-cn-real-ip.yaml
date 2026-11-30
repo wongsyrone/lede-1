@@ -1,0 +1,11 @@
+# nameserver-policy 用：以下域名族走国内加密 DNS，并在 fake-ip-filter 中同步声明以获得真实 IP。
+# 不进入 rules:，只做 DNS 定向，不改变业务路由。
+payload:
+  - '+.music.163.com'
+  - '+.126.net'
+  - '+.kuwo.cn'
+  - '+.kugou.com'
+  - '+.taihe.com'
+  - '+.migu.cn'
+  - '+.xiami.com'
+  - 'debian.map.fastlydns.net'

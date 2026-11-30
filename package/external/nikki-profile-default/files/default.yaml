@@ -1,7 +1,7 @@
 # Public router profile; Nikki owns listeners, TUN and transparent routing.
 # Add private nodes to providers/proxy/user.yaml; no proxy credentials are shipped.
 ---
-ipv6: true
+ipv6: &ipv6_enabled false  # 唯一修改点：改这里，dns.ipv6 会通过锚点自动同步
 mode: rule
 log-level: warning
 unified-delay: true
@@ -34,7 +34,7 @@ sniffer:
   - Mijia Cloud
 dns:
   enable: true
-  ipv6: true
+  ipv6: *ipv6_enabled
   cache-algorithm: arc
   use-hosts: true
   use-system-hosts: true
@@ -43,107 +43,29 @@ dns:
   fake-ip-filter-mode: blacklist
   fake-ip-filter:
   - rule-set:external-proxy-domains
-  - "+.lan"
-  - "+.local"
-  - "+.arpa"
-  - localhost
-  - stun.*.*.*
-  - stun.*.*
-  - turn.*.*.*
-  - turn.*.*
-  - time.windows.com
-  - time.nist.gov
-  - time.apple.com
-  - time.asia.apple.com
-  - "+.ntp.org.cn"
-  - "+.pool.ntp.org"
-  - time1.cloud.tencent.com
-  - time.ustc.edu.cn
-  - ntp.ubuntu.com
-  - ntp.aliyun.com
-  - ntp1.aliyun.com
-  - ntp2.aliyun.com
-  - ntp3.aliyun.com
-  - ntp4.aliyun.com
-  - ntp5.aliyun.com
-  - ntp6.aliyun.com
-  - ntp7.aliyun.com
-  - time1.aliyun.com
-  - time2.aliyun.com
-  - time3.aliyun.com
-  - time4.aliyun.com
-  - time5.aliyun.com
-  - time6.aliyun.com
-  - time7.aliyun.com
-  - "+.time.edu.cn"
-  - time1.apple.com
-  - time2.apple.com
-  - time3.apple.com
-  - time4.apple.com
-  - time5.apple.com
-  - time6.apple.com
-  - time7.apple.com
-  - time1.google.com
-  - time2.google.com
-  - time3.google.com
-  - time4.google.com
-  - time.cloudflare.com
-  - "+.music.163.com"
-  - "+.126.net"
-  - musicapi.taihe.com
-  - music.taihe.com
-  - songsearch.kugou.com
-  - trackercdn.kugou.com
-  - "+.kuwo.cn"
-  - api-jooxtt.sanook.com
-  - api.joox.com
-  - joox.com
-  - "+.y.qq.com"
-  - streamoc.music.tc.qq.com
-  - mobileoc.music.tc.qq.com
-  - isure.stream.qqmusic.qq.com
-  - dl.stream.qqmusic.qq.com
-  - aqqmusic.tc.qq.com
-  - amobile.music.tc.qq.com
-  - "+.xiami.com"
-  - "+.music.migu.cn"
-  - "+.msftconnecttest.com"
-  - "+.msftncsi.com"
-  - localhost.ptlogin2.qq.com
-  - detectportal.firefox.com
-  - connectivitycheck.gstatic.com
-  - captive.apple.com
-  - "*.*.*.srv.nintendo.net"
-  - "*.*.stun.playstation.net"
-  - xbox.*.*.microsoft.com
-  - "*.ipv6.microsoft.com"
-  - "*.*.xboxlive.com"
-  - speedtest.cros.wr.pvp.net
-  - debian.map.fastlydns.net
-  - "*.*.*.*.*.3gppnetwork.org"
-  - "*.*.*.*.*.*.3gppnetwork.org"
-  proxy-server-nameserver: &1
-  - https://dns.pub/dns-query
-  - https://doh.360.cn/dns-query
-  - tls://dot.360.cn:853
-  default-nameserver:
+  - rule-set:lan-domains
+  - rule-set:dns1-domain-cn-real-ip
+  - rule-set:connectivity-direct
+  - rule-set:dns3-domain-real-ip-extra
+  proxy-server-nameserver: &bootstrap-dns
   - https://223.5.5.5/dns-query
   - https://223.6.6.6/dns-query
+  default-nameserver: *bootstrap-dns
   nameserver-policy:
-    rule-set:external-proxy-domains:
-    - https://223.5.5.5/dns-query#DIRECT
-    - https://223.6.6.6/dns-query#DIRECT
-    "+.lan,+.local,+.10.in-addr.arpa,+.168.192.in-addr.arpa,+.16.172.in-addr.arpa,+.17.172.in-addr.arpa,+.18.172.in-addr.arpa,+.19.172.in-addr.arpa,+.20.172.in-addr.arpa,+.21.172.in-addr.arpa,+.22.172.in-addr.arpa,+.23.172.in-addr.arpa,+.24.172.in-addr.arpa,+.25.172.in-addr.arpa,+.26.172.in-addr.arpa,+.27.172.in-addr.arpa,+.28.172.in-addr.arpa,+.29.172.in-addr.arpa,+.30.172.in-addr.arpa,+.31.172.in-addr.arpa,+.d.f.ip6.arpa,+.c.f.ip6.arpa":
+    rule-set:external-proxy-domains: *bootstrap-dns
+    "rule-set:lan-domains,+.10.in-addr.arpa,+.168.192.in-addr.arpa,+.16.172.in-addr.arpa,+.17.172.in-addr.arpa,+.18.172.in-addr.arpa,+.19.172.in-addr.arpa,+.20.172.in-addr.arpa,+.21.172.in-addr.arpa,+.22.172.in-addr.arpa,+.23.172.in-addr.arpa,+.24.172.in-addr.arpa,+.25.172.in-addr.arpa,+.26.172.in-addr.arpa,+.27.172.in-addr.arpa,+.28.172.in-addr.arpa,+.29.172.in-addr.arpa,+.30.172.in-addr.arpa,+.31.172.in-addr.arpa,+.d.f.ip6.arpa,+.c.f.ip6.arpa":
     - 127.0.0.1:53
-    rule-set:gfw,greatfire:
+    rule-set:gfw,greatfire,bytedance-!cn,geolocation-!cn,proxy-domains-extra:
     - https://1.1.1.1/dns-query#dns-out
     - https://8.8.8.8/dns-query#dns-out
     ? rule-set:geosite-private,cn,geolocation-cn,category-cdn-cn,category-httpdns-cn,apple-cn,icloud-cn,microsoft-cn,steam-cn,category-games-cn
-    : *1
-    "+.music.163.com,+.126.net,+.kuwo.cn,+.kugou.com,+.taihe.com,+.migu.cn,+.xiami.com": *1
-    debian.map.fastlydns.net: *1
-  nameserver: *1
-  direct-nameserver: *1
+    : &cn-dns
+      - https://dns.pub/dns-query
+      - https://doh.360.cn/dns-query
+      - tls://dot.360.cn:853
+    rule-set:dns1-domain-cn-real-ip: *cn-dns
+  nameserver: *cn-dns
+  direct-nameserver: *cn-dns
   direct-nameserver-follow-policy: true
   listen: "[::]:1053"
 proxies: []
@@ -1283,6 +1205,30 @@ rule-providers:
     path: "/etc/nikki/run/providers/rule/cn.mrs"
     url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/cn.mrs
     proxy: DIRECT
+  lan-domains:
+    type: file
+    behavior: domain
+    format: yaml
+    interval: 3600
+    path: "/etc/nikki/run/providers/rule/lan-domains.yaml"
+  connectivity-direct:
+    type: file
+    behavior: domain
+    format: yaml
+    interval: 3600
+    path: "/etc/nikki/run/providers/rule/connectivity-direct.yaml"
+  dns1-domain-cn-real-ip:
+    type: file
+    behavior: domain
+    format: yaml
+    interval: 3600
+    path: "/etc/nikki/run/providers/rule/dns1-domain-cn-real-ip.yaml"
+  dns3-domain-real-ip-extra:
+    type: file
+    behavior: domain
+    format: yaml
+    interval: 3600
+    path: "/etc/nikki/run/providers/rule/dns3-domain-real-ip-extra.yaml"
 rules:
 - "RULE-SET,geoip-private,\U0001F3E0 私有网络,no-resolve"
 - "RULE-SET,geosite-private,\U0001F3E0 私有网络"

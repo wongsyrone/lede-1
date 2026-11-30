@@ -49,6 +49,10 @@ define Package/nikki-profile-default/conffiles
 /etc/nikki/run/providers/rule/US-wifi-call.yaml
 /etc/nikki/run/providers/rule/HK-wifi-call.yaml
 /etc/nikki/run/providers/rule/DE-wifi-call.yaml
+/etc/nikki/run/providers/rule/dns1-domain-cn-real-ip.yaml
+/etc/nikki/run/providers/rule/dns3-domain-real-ip-extra.yaml
+/etc/nikki/run/providers/rule/lan-domains.yaml
+/etc/nikki/run/providers/rule/connectivity-direct.yaml
 endef
 
 define Package/nikki-profile-default/install
