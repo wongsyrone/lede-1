@@ -42,6 +42,46 @@ endef
 $(eval $(call KernelPackage,dma-buf))
 
 
+define KernelPackage/dma-buf-heaps
+  SUBMENU:=$(OTHER_MENU)
+  TITLE:=DMA-BUF userland memory heaps
+  HIDDEN:=1
+  DEPENDS:=+kmod-dma-buf
+  KCONFIG:=CONFIG_DMABUF_HEAPS
+  ifeq ($(strip $(CONFIG_EXTERNAL_KERNEL_TREE)),"")
+    ifeq ($(strip $(CONFIG_KERNEL_GIT_CLONE_URI)),"")
+      FILES:=$(LINUX_DIR)/drivers/dma-buf/dma-heap.ko
+    endif
+  endif
+  AUTOLOAD:=$(call AutoProbe,dma-heap)
+endef
+
+define KernelPackage/dma-buf-heaps/description
+  Framework exposing DMA-BUF heaps as character devices in /dev/dma_heap,
+  from which userspace allocates buffers to share between devices.
+endef
+
+$(eval $(call KernelPackage,dma-buf-heaps))
+
+
+define KernelPackage/dma-buf-heap-system
+  SUBMENU:=$(OTHER_MENU)
+  TITLE:=DMA-BUF system heap
+  DEPENDS:=video-support +kmod-dma-buf +kmod-dma-buf-heaps
+  KCONFIG:=CONFIG_DMABUF_HEAPS_SYSTEM
+  FILES:=$(LINUX_DIR)/drivers/dma-buf/heaps/system_heap.ko
+  AUTOLOAD:=$(call AutoProbe,system_heap)
+endef
+
+define KernelPackage/dma-buf-heap-system/description
+  DMA-BUF heap backed by pages from the buddy allocator, exposed as
+  /dev/dma_heap/system. Media players use it to allocate frame buffers
+  for software-decoded video shown on a display plane.
+endef
+
+$(eval $(call KernelPackage,dma-buf-heap-system))
+
+
 define KernelPackage/eeprom-93cx6
   SUBMENU:=$(OTHER_MENU)
   TITLE:=EEPROM 93CX6 support
@@ -631,7 +671,7 @@ define KernelPackage/serial-8250-exar
   TITLE:=Exar 8250 UARTs
   KCONFIG:= CONFIG_SERIAL_8250_EXAR
   FILES:=$(LINUX_DIR)/drivers/tty/serial/8250/8250_exar.ko
-  AUTOLOAD:=$(call AutoProbe,8250 8250_base 8250_exar)
+  AUTOLOAD:=$(call AutoProbe,8250_exar)
   DEPENDS:=@PCI_SUPPORT +kmod-serial-8250 +kmod-eeprom-93cx6
 endef
 
@@ -640,6 +680,24 @@ define KernelPackage/serial-8250-exar/description
 endef
 
 $(eval $(call KernelPackage,serial-8250-exar))
+
+
+define KernelPackage/serial-sc16is7xx
+  SUBMENU:=$(OTHER_MENU)
+  TITLE:=NXP SC16IS7xx SPI UARTs
+  KCONFIG:=CONFIG_SERIAL_SC16IS7XX
+  FILES:= \
+	$(LINUX_DIR)/drivers/tty/serial/sc16is7xx.ko \
+	$(LINUX_DIR)/drivers/tty/serial/sc16is7xx_spi.ko
+  AUTOLOAD:=$(call AutoProbe,sc16is7xx sc16is7xx_spi)
+  DEPENDS:=+kmod-regmap-spi
+endef
+
+define KernelPackage/serial-sc16is7xx/description
+ Kernel module for the NXP SC16IS7xx single and dual UART bridges on SPI.
+endef
+
+$(eval $(call KernelPackage,serial-sc16is7xx))
 
 
 define KernelPackage/regmap-core
@@ -952,7 +1010,7 @@ $(eval $(call KernelPackage,thermal))
 define KernelPackage/tee
   SUBMENU:=$(OTHER_MENU)
   TITLE:=Trusted Execution Environment (TEE) support
-  DEPENDS:=+kmod-dma-buf
+  DEPENDS:=+kmod-dma-buf +PACKAGE_kmod-dma-buf-heaps:kmod-dma-buf-heaps
   KCONFIG:=CONFIG_TEE
   FILES:=$(LINUX_DIR)/drivers/tee/tee.ko
   AUTOLOAD:=$(call AutoLoad,20,tee,1)
@@ -1063,7 +1121,7 @@ define KernelPackage/keys-trusted
   DEPENDS:=@KERNEL_KEYS +kmod-crypto-hash +kmod-crypto-hmac +kmod-crypto-sha1 +kmod-tpm
   KCONFIG:=CONFIG_TRUSTED_KEYS
   FILES:= $(LINUX_DIR)/security/keys/trusted-keys/trusted.ko
-  AUTOLOAD:=$(call AutoLoad,01,trusted-keys,1)
+  AUTOLOAD:=$(call AutoLoad,01,trusted,1)
 endef
 
 define KernelPackage/keys-trusted/description
@@ -1125,14 +1183,23 @@ endef
 
 $(eval $(call KernelPackage,tpm-ftpm-tee))
 
+define KernelPackage/tpm-tis-core
+  SUBMENU:=$(OTHER_MENU)
+  TITLE:=TPM TIS shared core
+  DEPENDS:=+kmod-tpm
+  HIDDEN:=1
+  KCONFIG:=CONFIG_TCG_TIS_CORE
+  FILES:=$(LINUX_DIR)/drivers/char/tpm/tpm_tis_core.ko
+endef
+
+$(eval $(call KernelPackage,tpm-tis-core))
+
 define KernelPackage/tpm-tis
   SUBMENU:=$(OTHER_MENU)
   TITLE:=TPM TIS 1.2 Interface / TPM 2.0 FIFO Interface
-	DEPENDS:= @(TARGET_x86||TARGET_armsr||TARGET_imx) +kmod-tpm
+  DEPENDS:=+kmod-tpm-tis-core
   KCONFIG:= CONFIG_TCG_TIS
-  FILES:= \
-	$(LINUX_DIR)/drivers/char/tpm/tpm_tis.ko \
-	$(LINUX_DIR)/drivers/char/tpm/tpm_tis_core.ko
+  FILES:=$(LINUX_DIR)/drivers/char/tpm/tpm_tis.ko
   AUTOLOAD:=$(call AutoLoad,20,tpm_tis,1)
 endef
 
@@ -1148,7 +1215,7 @@ $(eval $(call KernelPackage,tpm-tis))
 define KernelPackage/tpm-tis-spi
   SUBMENU:=$(OTHER_MENU)
   TITLE:=TPM TIS 1.3 Interface SPI Interface
-	DEPENDS:= +kmod-tpm-tis +kmod-spi-dev
+  DEPENDS:=+kmod-tpm-tis-core +kmod-spi-dev
   KCONFIG:= CONFIG_TCG_TIS_SPI \
 	CONFIG_TCG_TIS_SPI_CR50=n
   FILES:= \
