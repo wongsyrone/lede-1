@@ -19,17 +19,22 @@ class ReleaseTests(unittest.TestCase):
         self.previous = Path.cwd()
         self.temporary = tempfile.TemporaryDirectory()
         os.chdir(self.temporary.name)
-        self.directory = Path("assets")
-        self.directory.mkdir()
+        self.directory = Path("release_assets/first")
+        self.source = Path("bin/targets/x86/64")
+        self.source.mkdir(parents=True)
+        Path("first.diffconfig").write_text("config")
+        rules = Path("package/external/nikki-profile-default/rules.mk")
+        rules.parent.mkdir(parents=True)
+        rules.write_text("rules")
 
     def tearDown(self):
         os.chdir(self.previous)
         self.temporary.cleanup()
 
     def package(self):
-        (self.directory / "openwrt-2026-10-15-device.bin").write_bytes(b"firmware")
-        (self.directory / "profiles.json").write_text("{}")
-        release.package("first", self.directory)
+        (self.source / "openwrt-2026-10-15-device.bin").write_bytes(b"firmware")
+        (self.source / "profiles.json").write_text("{}")
+        release.package("first")
 
     def remote_assets(self):
         return [
@@ -51,20 +56,29 @@ class ReleaseTests(unittest.TestCase):
     def test_package_names_and_checksums_are_target_scoped(self):
         self.package()
         checksum = self.directory / "sha256sums-first.txt"
-        self.assertEqual({"first--openwrt-2026-10-15-device.bin", "first--profiles.json"},
+        self.assertEqual({"first--openwrt-2026-10-15-device.bin", "first--profiles.json",
+                          "first--first.diffconfig", "first--nikki-rules.buildinfo"},
                          release.checksum_names(checksum.read_text()))
-        self.assertEqual(3, len(list(self.directory.iterdir())))
+        self.assertEqual(5, len(list(self.directory.iterdir())))
         for path in self.directory.iterdir():
             self.assertFalse(path.is_symlink())
         self.assertNotIn("sha256sums-first.txt", checksum.read_text())
+
+    def test_collection_rejects_ambiguous_targets_and_symlink_images(self):
+        (self.source / "image.bin").symlink_to(Path("first.diffconfig").resolve())
+        with self.assertRaisesRegex(ValueError, "Unexpected release asset"):
+            release.package("first")
+        (self.source.parent / "other").mkdir()
+        with self.assertRaisesRegex(ValueError, "Expected one"):
+            release.package("first")
 
     def test_empty_and_non_firmware_directories_are_rejected(self):
         for files in (False, True):
             with self.subTest(files=files):
                 if files:
-                    (self.directory / "profiles.json").write_text("{}")
+                    (self.source / "profiles.json").write_text("{}")
                 with self.assertRaisesRegex(ValueError, "firmware"):
-                    release.package("first", self.directory)
+                    release.package("first")
 
     def test_checksum_index_rejects_unsafe_or_malformed_names(self):
         for name in ("../other.bin", "/absolute.bin", "a\\b.bin", "other/file.bin"):
@@ -128,6 +142,7 @@ class ReleaseTests(unittest.TestCase):
                 api.assert_not_called()
 
     def test_empty_replacement_cannot_remove_previous_firmware(self):
+        self.directory.mkdir(parents=True)
         (self.directory / "sha256sums-first.txt").touch()
         release.write_json(release.PREVIOUS, {
             "target": "first", "tag": "nightly", "release_id": 99})

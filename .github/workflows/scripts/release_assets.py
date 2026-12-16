@@ -6,11 +6,13 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 from urllib.parse import quote
 
 from build_state_cache import artifacts, digest, output, report, write_json
 
+IMAGES = (".bin", ".img.gz", ".tar", ".tar.gz")
 PREVIOUS = Path(".ci-release/previous.json")
 
 
@@ -61,16 +63,24 @@ def checksum_names(text):
     return names
 
 
-def package(target, directory):
-    files = sorted(directory.iterdir())
-    if not any(path.name.endswith((".bin", ".img.gz", ".tar", ".tar.gz")) for path in files):
+def package(target):
+    roots = [path for path in Path("bin/targets").glob("*/*") if path.is_dir()]
+    if len(roots) != 1:
+        raise ValueError(f"Expected one firmware output directory, found {len(roots)}")
+    files = {p.name: p for p in roots[0].iterdir()
+             if p.is_file() and (p.name.endswith(IMAGES + (".json",))
+                                 or "manifest" in p.name or "buildinfo" in p.name)}
+    if not any(name.endswith(IMAGES) for name in files):
         raise ValueError("No firmware images to publish")
-    for path in files:
+    files[target + ".diffconfig"] = Path(target + ".diffconfig")
+    files["nikki-rules.buildinfo"] = Path("package/external/nikki-profile-default/rules.mk")
+    directory = Path("release_assets", target)
+    directory.mkdir(parents=True)
+    for name, path in files.items():
         if path.is_symlink() or not path.is_file() or not re.fullmatch(
-                r"[A-Za-z0-9_][A-Za-z0-9_.+-]*", path.name):
-            raise ValueError("Unexpected release asset")
-    for path in files:
-        path.rename(path.with_name(target + "--" + path.name))
+                r"[A-Za-z0-9_][A-Za-z0-9_.+-]*", name):
+            raise ValueError(f"Unexpected release asset: {path}")
+        shutil.copyfile(path, directory / (target + "--" + name))
     checksum = directory / f"sha256sums-{target}.txt"
     checksum.write_text("".join(
         f"{digest(path)}  {path.name}\n" for path in sorted(directory.iterdir())))
@@ -93,7 +103,7 @@ def retire(target, tag, directory):
     entries = assets(release["id"])
     current = {path.name: path for path in directory.iterdir() if path.is_file()}
     checksum = f"sha256sums-{target}.txt"
-    if (not any(name.endswith((".bin", ".img.gz", ".tar", ".tar.gz")) for name in current) or
+    if (not any(name.endswith(IMAGES) for name in current) or
             checksum not in current or
             checksum_names(current[checksum].read_text()) != current.keys() - {checksum} or
             any(name != checksum and name.split("--", 1)[0] != target for name in current)):
@@ -116,7 +126,6 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("operation", choices=("select", "package", "prepare", "retire"))
     parser.add_argument("--target", required=True)
-    parser.add_argument("--directory", type=Path)
     parser.add_argument("--tag", default="nightly")
     args = parser.parse_args()
     # The separator cannot occur inside a target, so prefix ownership is unambiguous.
@@ -125,11 +134,11 @@ def main():
     if args.operation == "select":
         select(args.target)
     elif args.operation == "package":
-        package(args.target, args.directory)
+        package(args.target)
     elif args.operation == "prepare":
         prepare(args.target, args.tag)
     else:
-        retire(args.target, args.tag, args.directory)
+        retire(args.target, args.tag, Path("release_assets", args.target))
 
 
 if __name__ == "__main__":

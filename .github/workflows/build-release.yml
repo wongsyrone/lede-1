@@ -365,45 +365,13 @@ jobs:
           retention-days: 7
 
       - name: Prepare Release Assets
-        id: prepare_assets
-        run: |
-          OUTPUT_DIR="release_assets/${{ matrix.target }}"
-          mkdir -p "$OUTPUT_DIR"
-          
-          # Find directory containing compiled firmware images
-          BIN_TARGET_DIR=$(find bin/targets -mindepth 2 -maxdepth 2 -type d | head -n 1)
-          if [ -z "$BIN_TARGET_DIR" ] || [ ! -d "$BIN_TARGET_DIR" ]; then
-            echo "Error: No compiled targets found in bin/targets"
-            exit 1
-          fi
-          
-          echo "Found target binary directory: $BIN_TARGET_DIR"
-          
-          # Copy firmware images and metadata
-          find "$BIN_TARGET_DIR" -maxdepth 1 -type f \( \
-            -name "*.img.gz" -o \
-            -name "*.bin" -o \
-            -name "*.tar" -o \
-            -name "*.tar.gz" -o \
-            -name "*manifest*" -o \
-            -name "*buildinfo*" -o \
-            -name "*.json" \
-          \) -exec cp -v {} "$OUTPUT_DIR/" \;
-          
-          # Include minified diffconfig
-          cp -v "${{ matrix.target }}.diffconfig" "$OUTPUT_DIR/"
-          cp -v package/external/nikki-profile-default/rules.mk "$OUTPUT_DIR/nikki-rules.buildinfo"
-
-          python3 .github/workflows/scripts/release_assets.py package \
-            --target "$BUILD_TARGET" --directory "$OUTPUT_DIR"
-          
-          echo "assets_dir=$OUTPUT_DIR" >> "$GITHUB_OUTPUT"
+        run: python3 .github/workflows/scripts/release_assets.py package --target "$BUILD_TARGET"
 
       - name: Upload Artifact
         uses: actions/upload-artifact@v6
         with:
           name: firmware-${{ matrix.target }}
-          path: ${{ steps.prepare_assets.outputs.assets_dir }}/*
+          path: release_assets/${{ matrix.target }}/*
           if-no-files-found: error
           overwrite: true
 
@@ -512,6 +480,4 @@ jobs:
 
       - name: Confirm Upload and Retire Previous Nightly Target Assets
         if: steps.firmware.outcome == 'success' && steps.release_info.outputs.tag_name == 'nightly'
-        run: |
-          python3 .github/workflows/scripts/release_assets.py retire \
-            --target "$BUILD_TARGET" --directory "release_assets/$BUILD_TARGET"
+        run: python3 .github/workflows/scripts/release_assets.py retire --target "$BUILD_TARGET"
