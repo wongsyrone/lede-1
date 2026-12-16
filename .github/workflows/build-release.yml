@@ -47,7 +47,7 @@ jobs:
         uses: actions/checkout@v6
 
       - name: Prepare Build Environment
-        uses: ./.github/actions/build-dependencies
+        uses: ./.github/actions/setup-build
 
       - name: Setup and Lock Feeds
         run: |
@@ -158,20 +158,9 @@ jobs:
         uses: actions/checkout@v6
 
       - name: Prepare Build Environment
-        uses: ./.github/actions/build-dependencies
-
-      - name: Download Pinned Feeds Config
-        uses: actions/download-artifact@v7
+        uses: ./.github/actions/setup-build
         with:
-          name: feeds-conf
-          path: /tmp/feeds-download
-
-      - name: Setup Feeds
-        run: |
-          cp /tmp/feeds-download/feeds.conf.locked feeds.conf
-          cp /tmp/feeds-download/nikki-rules.mk package/external/nikki-profile-default/rules.mk
-          ./scripts/feeds update -a
-          ./scripts/feeds install -a
+          restore-feeds: true
 
       - name: Verify Every Group Member on This Runner
         id: state_inputs
@@ -321,20 +310,9 @@ jobs:
         uses: actions/checkout@v6
 
       - name: Prepare Build Environment
-        uses: ./.github/actions/build-dependencies
-
-      - name: Download Pinned Feeds Config
-        uses: actions/download-artifact@v7
+        uses: ./.github/actions/setup-build
         with:
-          name: feeds-conf
-          path: /tmp/feeds-download
-
-      - name: Setup Feeds
-        run: |
-          cp /tmp/feeds-download/feeds.conf.locked feeds.conf
-          cp /tmp/feeds-download/nikki-rules.mk package/external/nikki-profile-default/rules.mk
-          ./scripts/feeds update -a
-          ./scripts/feeds install -a
+          restore-feeds: true
 
       - name: Generate Target Configuration
         run: python3 .github/workflows/scripts/build_state_cache.py configure --target "$BUILD_TARGET"
