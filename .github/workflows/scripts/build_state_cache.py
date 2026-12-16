@@ -2,6 +2,7 @@
 """Verified shared tools/toolchain state; never cache dl or target packages."""
 
 import argparse
+from fnmatch import fnmatchcase
 import hashlib
 import io
 import json
@@ -253,7 +254,26 @@ def plan(target, emit=True):
     return result
 
 
+def discover_targets(selection):
+    names = {p.name for p in Path("cfg").iterdir()
+             if p.is_file() and not p.name.startswith(("README", "."))
+             and not p.name.endswith((".md", ".txt", ".diff", ".orig", ".bak"))}
+    if not selection or selection.strip() == "all":
+        return sorted(name for name in names if not fnmatchcase(name, "*gcc-[78]*"))
+
+    targets = set()
+    for pattern in selection.replace(",", " ").split():
+        matches = {name for name in names if fnmatchcase(name, pattern)}
+        if not matches:
+            print(f"Warning: Target {pattern!r} not matched in cfg/")
+        targets.update(matches)
+    return sorted(targets)
+
+
 def group_targets(targets):
+    print("Discovered targets:", *targets)
+    output("targets", json.dumps(targets))
+    output("empty", str(not targets).lower())
     groups, builds = {}, []
     for target in targets:
         configure(target)
@@ -789,7 +809,7 @@ def main():
                                             "restore", "snapshot", "receipt", "select",
                                             "admit", "confirm", "finalize", "retire", "clean", "validate"))
     parser.add_argument("--target")
-    parser.add_argument("--targets", type=json.loads)
+    parser.add_argument("--targets", default="all")
     parser.add_argument("--group")
     parser.add_argument("--members", type=json.loads)
     parser.add_argument("--publisher", action="store_true")
@@ -799,7 +819,7 @@ def main():
     elif args.operation == "configure":
         configure(args.target)
     elif args.operation == "group":
-        group_targets(args.targets)
+        group_targets(discover_targets(args.targets))
     elif args.operation == "check-group":
         check_group(args.group, args.members)
     elif args.operation == "compile":

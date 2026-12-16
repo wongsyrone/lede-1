@@ -38,8 +38,8 @@ jobs:
     name: Discover Build Targets
     runs-on: ubuntu-latest
     outputs:
-      targets: ${{ steps.discover.outputs.targets }}
-      empty: ${{ steps.discover.outputs.empty }}
+      targets: ${{ steps.group.outputs.targets }}
+      empty: ${{ steps.group.outputs.empty }}
       groups: ${{ steps.group.outputs.groups }}
       builds: ${{ steps.group.outputs.builds }}
     steps:
@@ -83,61 +83,11 @@ jobs:
           retention-days: 7
           overwrite: true
 
-      - name: Discover Targets
-        id: discover
+      - name: Discover Targets and Group Toolchains
+        id: group
         env:
           INPUT_TARGET: ${{ inputs.target }}
-        run: |
-          [ -z "$INPUT_TARGET" ] && INPUT_TARGET="all"
-
-          TARGETS=()
-          if [ "$INPUT_TARGET" != "all" ]; then
-            for item in $(echo "$INPUT_TARGET" | tr ',' ' '); do
-              matched=false
-              for f in cfg/$item; do
-                [ -e "$f" ] || continue
-                name=$(basename "$f")
-                case "$name" in
-                  README*|*.md|*.txt|*.diff|*.orig|*.bak) continue ;;
-                esac
-                TARGETS+=("$name")
-                matched=true
-              done
-              if [ "$matched" = "false" ]; then
-                echo "Warning: Target '$item' not matched in cfg/"
-              fi
-            done
-          else
-            for f in cfg/*; do
-              [ -e "$f" ] || continue
-              name=$(basename "$f")
-              case "$name" in
-                README*|*.md|*.txt|*.diff|*.orig|*.bak|*gcc-[78]*) continue ;;
-              esac
-              TARGETS+=("$name")
-            done
-          fi
-
-          # Deduplicate targets
-          TARGETS=($(echo "${TARGETS[@]}" | tr ' ' '\n' | sort -u | tr '\n' ' '))
-
-          echo "Discovered targets: ${TARGETS[*]}"
-          if [ ${#TARGETS[@]} -eq 0 ]; then
-            echo "No valid targets found to build!"
-            echo "empty=true" >> "$GITHUB_OUTPUT"
-            echo "targets=[]" >> "$GITHUB_OUTPUT"
-          else
-            TARGETS_JSON=$(printf '%s\n' "${TARGETS[@]}" | jq -R . | jq -s -c .)
-            echo "targets=$TARGETS_JSON" >> "$GITHUB_OUTPUT"
-            echo "empty=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Group Native Tools and Toolchain Inputs
-        id: group
-        if: steps.discover.outputs.empty != 'true'
-        env:
-          TARGETS: ${{ steps.discover.outputs.targets }}
-        run: python3 .github/workflows/scripts/build_state_cache.py group --targets "$TARGETS"
+        run: python3 .github/workflows/scripts/build_state_cache.py group --targets="$INPUT_TARGET"
 
   tools:
     name: Tools (${{ matrix.target }})

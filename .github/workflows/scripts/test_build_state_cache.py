@@ -195,6 +195,25 @@ class CacheTests(unittest.TestCase):
                          json.loads(cache.REJECTIONS.read_text()))
         self.assertFalse(cache.CACHE.exists())
 
+    def test_discovery_matches_only_cfg_files_and_all_skips_legacy(self):
+        cfg = Path("cfg")
+        cfg.mkdir(exist_ok=True)
+        names = ["linksys-a", "linksys-b", "x86_64", "old-gcc-7", "old-gcc-8"]
+        for name in names + ["README.md", "a.bak", "x86_64.diff"]:
+            (cfg / name).touch()
+        Path("linksys-other").touch()
+        (cfg / "subdir").mkdir()
+        self.assertEqual(names[:3], cache.discover_targets("all"))
+        self.assertEqual(names[:3], cache.discover_targets("x86_64, linksys* linksys-a"))
+        self.assertEqual(sorted(names), cache.discover_targets("*"))
+        self.assertEqual(["old-gcc-7"], cache.discover_targets("old-gcc-7"))
+        self.assertEqual([], cache.discover_targets("../*"))
+        with patch.object(cache, "output") as output:
+            cache.group_targets([])
+        values = dict(call.args for call in output.call_args_list)
+        self.assertEqual("true", values["empty"])
+        self.assertEqual([], json.loads(values["targets"]))
+
     def test_grouping_deduplicates_only_equal_native_inputs(self):
         base = {"make": {"tools/test": "same"}, "roots": ROOTS,
                 "common_sources": {}, "tools_make_flags": cache.TOOLS_MAKE_FLAGS}
