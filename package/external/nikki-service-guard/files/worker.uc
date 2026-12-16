@@ -259,7 +259,10 @@ function work() {
 	let uci = cursor();
 	let bus = connect();
 	check(bus != null, 'ubus unavailable');
-	if (mode == 'gate' && uci.get('nikki', 'config', 'enabled') != '1'
+	let active = uci.get('nikki', 'config', 'enabled') == '1'
+		&& uci.get('nikki', 'config', 'core_only') != '1'
+		&& uci.get('nikki', 'proxy', 'enabled') == '1';
+	if (mode == 'gate' && !active
 		&& !length(nft_table('nikki')))
 		return; // Explicit standalone use must not depend on a managed provider file.
 	try { state = json(fs.readfile(runtime + '/state.json') ?? '{}'); } catch (e) {}
@@ -285,7 +288,6 @@ function work() {
 		atomic_text(runtime + '/domains.yaml', domain_yaml);
 		return;
 	}
-	let active = uci.get('nikki', 'config', 'enabled') == '1';
 	let all = bus.call('service', 'list', { verbose: true });
 	check(all != null, 'service status unavailable');
 	let core = running(all.nikki);
@@ -297,7 +299,7 @@ function work() {
 		atomic(runtime + '/state.json', state);
 		if (mode == 'gate') {
 			let mapped = filter(proxies, (p) => p.service == ARGV[1]);
-			// Standalone use is unchanged when Nikki is explicitly disabled and its hijack is gone.
+			// Allow standalone use only after the native hijack is gone.
 			check(!active && !length(nft_table('nikki')) && length(mapped) == 1, 'Nikki bootstrap is not ready');
 		}
 		return;
