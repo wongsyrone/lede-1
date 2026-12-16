@@ -20,10 +20,9 @@ import zipfile
 from decimal import Decimal
 
 SCHEMA = "owrt-state-v4"
-# Temporary: accept unscoped v4 keys until the default-branch migration is complete.
 KEY_PATTERN = re.compile(
-    re.escape(SCHEMA) + r"-(?P<fingerprint>[0-9a-f]{64})-(?P<run>[0-9]+)-[0-9]+"
-    r"-(?P<group>[0-9a-f]{64})(?:-scope-(?P<scope>[0-9a-f]{64}))?")
+    re.escape(SCHEMA) + r"-(?P<fingerprint>[0-9a-f]{64})-[0-9]+-[0-9]+"
+    r"-(?P<group>[0-9a-f]{64})-scope-(?P<scope>[0-9a-f]{64})")
 WORK = Path(".ci-state")
 CACHE = WORK / "cache"
 PLAN = WORK / "plan.json"
@@ -576,8 +575,6 @@ def key_scope(key):
 
 def scope_metadata_matches(key, saved):
     scope = key_scope(key)
-    if scope is None:
-        return "scope" not in saved and "native_target" not in saved
     return scope == saved.get("scope") == json_hash(saved.get("native_target"))
 
 
@@ -603,14 +600,6 @@ def snapshot():
             "downloads": download_records(),
             "payload_sha256": digest(payload), "run_id": os.environ["GITHUB_RUN_ID"],
         })
-    else:
-        saved = json.loads((CACHE / "manifest.json").read_text())
-        # Temporary unscoped-v4 migration; remove once no unscoped default-branch keys remain.
-        if key_scope(saved["cache_key"]) is None:
-            saved.update({name: current[name] for name in ("native_target", "scope")})
-            saved["cache_key"] = generation_key(current["fingerprint"], current["inputs"], current["scope"])
-            saved["run_id"] = os.environ["GITHUB_RUN_ID"]
-            write_json(CACHE / "manifest.json", saved)
     output("handoff", "true")
 
 
@@ -627,10 +616,10 @@ def receipt(group, members):
     })
 
 
-def artifacts(run_id=None):
+def artifacts():
     result, page = [], 1
     while True:
-        batch = api(f"runs/{run_id or os.environ['GITHUB_RUN_ID']}/artifacts?per_page=100&page={page}")["artifacts"]
+        batch = api(f"runs/{os.environ['GITHUB_RUN_ID']}/artifacts?per_page=100&page={page}")["artifacts"]
         result.extend(batch)
         if len(batch) < 100:
             return result
@@ -644,7 +633,7 @@ def artifact_json(entry, filename):
         return json.loads(archive.read(filename))
 
 
-def load_receipts(entries, groups=None, run_id=None):
+def load_receipts(entries, groups=None):
     latest, result = {}, {}
     for entry in entries:
         match = re.fullmatch(r"state-receipt-([0-9a-f]{64})-([0-9]+)", entry["name"])
@@ -658,7 +647,7 @@ def load_receipts(entries, groups=None, run_id=None):
         try:
             saved = artifact_json(entry, "receipt.json")
             if (saved["schema"] != SCHEMA or saved["group"] != group or
-                    saved["run_id"] != (run_id or os.environ["GITHUB_RUN_ID"]) or
+                    saved["run_id"] != os.environ["GITHUB_RUN_ID"] or
                     saved["ref"] != os.environ["GITHUB_REF"] or
                     str(attempt) != saved["producer_attempt"] or
                     key_fingerprint(saved["key"]) != saved["fingerprint"] or
@@ -738,29 +727,6 @@ def admit():
     output("save", "true")
 
 
-def legacy_retirements(entries, saved):
-    """Temporary unscoped-v4 migration; remove with the optional key scope parser."""
-    receipts, result = {}, set()
-    for entry in entries:
-        match = KEY_PATTERN.fullmatch(entry["key"])
-        if match is None or match["scope"] is not None:
-            continue
-        run_id = match["run"]
-        try:
-            if run_id not in receipts:
-                receipts[run_id] = load_receipts(artifacts(run_id), run_id=run_id)
-            previous = receipts[run_id].get(match["group"])
-            if (previous and previous["key"] == entry["key"] and previous["members"] and
-                    set(previous["members"]) <= set(saved["members"])):
-                result.add(entry["id"])
-            else:
-                report(f"Unscoped cache ID {entry['id']} retained; complete replacement ownership was not proven.")
-        except (OSError, KeyError, ValueError, zipfile.BadZipFile) as error:
-            receipts[run_id] = {}
-            report(f"::warning::Unscoped cache ownership unavailable for run {run_id}; retained: {error}")
-    return result
-
-
 def confirm():
     if not RECEIPT.exists() or os.environ["GITHUB_REF"] != "refs/heads/" + os.environ["DEFAULT_BRANCH"]:
         return
@@ -786,13 +752,9 @@ def confirm():
                           if entry["ref"] == os.environ["GITHUB_REF"] and
                           entry["id"] != visible[0]["id"] and
                           key_group(entry["key"]) not in active_groups - {saved["group"]}]
-            legacy = legacy_retirements(
-                [entry for entry in candidates if key_group(entry["key"]) != saved["group"]], saved
-            ) if saved.get("scope") is not None else set()
             for entry in candidates:
                 if (key_group(entry["key"]) == saved["group"] or
-                        saved.get("scope") is not None and key_scope(entry["key"]) == saved["scope"] or
-                        entry["id"] in legacy):
+                        key_scope(entry["key"]) == saved["scope"]):
                     delete_entry(entry)
             return
     report("::warning::New generation was not confirmed; previous generations retained.")

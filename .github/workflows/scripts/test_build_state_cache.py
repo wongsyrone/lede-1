@@ -111,11 +111,11 @@ class CacheTests(unittest.TestCase):
 
     def test_failed_upload_or_invisible_generation_preserves_previous(self):
         self.fixture()
-        key = f"{cache.SCHEMA}-{'a' * 64}-456-1-{'b' * 64}"
+        key = f"{cache.SCHEMA}-{'a' * 64}-456-1-{'b' * 64}-scope-{SCOPE_METADATA['scope']}"
         cache.write_json(cache.WORK / "receipt.json", {
-            "key": key, "fingerprint": "a" * 64, "group": "b" * 64,
+            **SCOPE_METADATA, "key": key, "fingerprint": "a" * 64, "group": "b" * 64,
             "ref": "refs/heads/master", "members": ["test"]})
-        previous = {"id": 1, "key": f"{cache.SCHEMA}-{'a' * 64}-123-1-{'b' * 64}",
+        previous = {"id": 1, "key": f"{cache.SCHEMA}-{'a' * 64}-123-1-{'b' * 64}-scope-{SCOPE_METADATA['scope']}",
                     "ref": "refs/heads/master", "size_in_bytes": 100}
         with patch.dict(os.environ, {"DEFAULT_BRANCH": "master", "GITHUB_REF": "refs/heads/master"}), \
                 patch.object(cache, "caches", return_value=[previous]) as caches, \
@@ -128,20 +128,20 @@ class CacheTests(unittest.TestCase):
         self.fixture()
         fingerprint = cache.json_hash(NATIVE_INPUTS)
         group = cache.scheduling_group(NATIVE_INPUTS)
-        key = f"{cache.SCHEMA}-{fingerprint}-456-1-{group}"
+        key = f"{cache.SCHEMA}-{fingerprint}-456-1-{group}-scope-{SCOPE_METADATA['scope']}"
         cache.CACHE.mkdir()
         payload = cache.CACHE / "state.tar.zst"
         payload.write_bytes(b"verified sealed payload")
         cache.write_json(cache.CACHE / "manifest.json", {
-            "inputs": NATIVE_INPUTS, "fingerprint": fingerprint,
+            **SCOPE_METADATA, "inputs": NATIVE_INPUTS, "fingerprint": fingerprint,
             "cache_key": key, "payload_sha256": cache.digest(payload)})
-        receipt = {"key": key, "fingerprint": fingerprint, "group": group, "ref": "refs/heads/master"}
+        receipt = {**SCOPE_METADATA, "key": key, "fingerprint": fingerprint, "group": group, "ref": "refs/heads/master"}
         cache.write_json(cache.RECEIPT, receipt)
-        previous = {"id": 1, "key": f"{cache.SCHEMA}-{fingerprint}-123-1-{group}",
+        previous = {"id": 1, "key": f"{cache.SCHEMA}-{fingerprint}-123-1-{group}-scope-{SCOPE_METADATA['scope']}",
                     "ref": "refs/heads/master", "size_in_bytes": 100,
                     "last_accessed_at": "2026-10-14T00:00:00Z"}
         inventory = [previous] + [
-            {"id": i + 2, "key": f"{cache.SCHEMA}-{i:064x}-123-1-{i:064x}",
+            {"id": i + 2, "key": f"{cache.SCHEMA}-{i:064x}-123-1-{i:064x}-scope-{SCOPE_METADATA['scope']}",
              "ref": "refs/heads/master", "size_in_bytes": 10_000_000_000,
              "last_accessed_at": "2026-10-14T00:00:00Z"} for i in range(10)]
         with patch.dict(os.environ, {"DEFAULT_BRANCH": "master", "GITHUB_REF": "refs/heads/master"}), \
@@ -169,8 +169,8 @@ class CacheTests(unittest.TestCase):
         self.fixture()
         fingerprint = cache.json_hash(NATIVE_INPUTS)
         group = cache.scheduling_group(NATIVE_INPUTS)
-        current = {"fingerprint": fingerprint, "inputs": NATIVE_INPUTS, "sources": cache.source_records(),
-                   "reused": False, "roots": ROOTS, "cache_key": f"{cache.SCHEMA}-{fingerprint}-123-1-{group}"}
+        current = {**SCOPE_METADATA, "fingerprint": fingerprint, "inputs": NATIVE_INPUTS, "sources": cache.source_records(),
+                   "reused": False, "roots": ROOTS, "cache_key": f"{cache.SCHEMA}-{fingerprint}-123-1-{group}-scope-{SCOPE_METADATA['scope']}"}
         cache.write_json(cache.PLAN, current)
         cache.write_json(cache.CACHE / "manifest.json", {**current, "payload_sha256": "not the checksum"})
         (cache.CACHE / "state.tar.zst").write_bytes(b"corrupt transfer")
@@ -183,8 +183,8 @@ class CacheTests(unittest.TestCase):
         self.fixture()
         inputs = {**NATIVE_INPUTS, "env": "new"}
         fingerprint = cache.json_hash(inputs)
-        key = f"{cache.SCHEMA}-{fingerprint}-123-1-{cache.scheduling_group(inputs)}"
-        current = {"fingerprint": fingerprint, "inputs": inputs,
+        key = f"{cache.SCHEMA}-{fingerprint}-123-1-{cache.scheduling_group(inputs)}-scope-{SCOPE_METADATA['scope']}"
+        current = {**SCOPE_METADATA, "fingerprint": fingerprint, "inputs": inputs,
                    "sources": cache.source_records(), "reused": False, "roots": ROOTS}
         cache.write_json(cache.PLAN, current)
         cache.write_json(cache.CACHE / "manifest.json", {
@@ -219,7 +219,7 @@ class CacheTests(unittest.TestCase):
                 cache.check_group(cache.scheduling_group(base), ["first", "second"])
 
     def test_final_retirement_deduplicates_and_keeps_receipts_for_reruns(self):
-        key = f"{cache.SCHEMA}-{'a' * 64}-123-1-{'b' * 64}"
+        key = f"{cache.SCHEMA}-{'a' * 64}-123-1-{'b' * 64}-scope-{SCOPE_METADATA['scope']}"
         entries = [
             {"id": 1, "name": f"state-rejections-tools-{'b' * 64}-1", "expired": False},
             {"id": 2, "name": "state-rejections-build-test-1", "expired": False},
@@ -241,8 +241,8 @@ class CacheTests(unittest.TestCase):
     def test_rerun_uses_real_producer_attempt_and_falls_back_to_recorded_key(self):
         self.fixture()
         group = "b" * 64
-        key = f"{cache.SCHEMA}-{'a' * 64}-123-1-{group}"
-        receipt = {"schema": cache.SCHEMA, "group": group, "producer_attempt": "10",
+        key = f"{cache.SCHEMA}-{'a' * 64}-123-1-{group}-scope-{SCOPE_METADATA['scope']}"
+        receipt = {**SCOPE_METADATA, "schema": cache.SCHEMA, "group": group, "producer_attempt": "10",
                    "run_id": "456", "ref": "refs/heads/master", "artifact_id": 3,
                    "key": key, "fingerprint": "a" * 64, "input_hashes": {}}
         entries = [
@@ -277,7 +277,7 @@ class CacheTests(unittest.TestCase):
         targets = "tools/download toolchain/download tools/compile toolchain/compile defconfig"
         Path("Makefile").write_text(f".PHONY: {targets}\n{targets}:\n\t@echo native-make-check\n")
         current = {"fingerprint": "a" * 64, "reused": True, "roots": ROOTS,
-                   "restored_stamps": {}, "cache_key": f"{cache.SCHEMA}-{'a' * 64}-123-1-{'b' * 64}"}
+                   "restored_stamps": {}, "cache_key": f"{cache.SCHEMA}-{'a' * 64}-123-1-{'b' * 64}-scope-{SCOPE_METADATA['scope']}"}
         cache.write_json(cache.PLAN, current)
         with patch.object(cache, "smoke", side_effect=[ValueError("unusable"), None]) as smoke:
             cache.compile_tools()
@@ -383,7 +383,7 @@ class CacheTests(unittest.TestCase):
         self.fixture()
         fingerprint = cache.json_hash(NATIVE_INPUTS)
         current = {"roots": ROOTS, "inputs": NATIVE_INPUTS, "fingerprint": fingerprint,
-                   "cache_key": f"{cache.SCHEMA}-{fingerprint}-123-1-{'f' * 64}"}
+                   "cache_key": f"{cache.SCHEMA}-{fingerprint}-123-1-{'f' * 64}-scope-{SCOPE_METADATA['scope']}"}
         cache.write_json(cache.PLAN, current)
         cache.write_json(cache.CACHE / "manifest.json", current)
         with patch.object(cache, "retire") as retire, patch.object(cache.subprocess, "Popen") as unpack:
@@ -443,8 +443,8 @@ class CacheTests(unittest.TestCase):
         self.fixture()
         inputs = {**NATIVE_INPUTS, "fixture": "same"}
         fingerprint = cache.json_hash(inputs)
-        current = {"roots": ROOTS, "inputs": inputs, "fingerprint": fingerprint,
-                   "cache_key": f"{cache.SCHEMA}-{fingerprint}-123-1-{cache.scheduling_group(inputs)}"}
+        current = {**SCOPE_METADATA, "roots": ROOTS, "inputs": inputs, "fingerprint": fingerprint,
+                   "cache_key": f"{cache.SCHEMA}-{fingerprint}-123-1-{cache.scheduling_group(inputs)}-scope-{SCOPE_METADATA['scope']}"}
         record = {"mode": 0o644, "link": None, "sha256": "a" * 64, "mtime_ns": 1}
         cases = [
             [], {"dl/test.tar.gz": "invalid"},
@@ -516,9 +516,9 @@ class CacheTests(unittest.TestCase):
         expected = cache.stamps(ROOTS)
         inputs = {**NATIVE_INPUTS, "test": "same"}
         fingerprint = cache.json_hash(inputs)
-        current = {"fingerprint": fingerprint, "inputs": inputs,
+        current = {**SCOPE_METADATA, "fingerprint": fingerprint, "inputs": inputs,
                    "sources": sources, "reused": False, "roots": ROOTS,
-                   "cache_key": f"{cache.SCHEMA}-{fingerprint}-123-1-{cache.scheduling_group(inputs)}"}
+                   "cache_key": f"{cache.SCHEMA}-{fingerprint}-123-1-{cache.scheduling_group(inputs)}-scope-{SCOPE_METADATA['scope']}"}
         cache.write_json(cache.PLAN, current)
         cache.CACHE.mkdir()
         payload = cache.CACHE / "state.tar.zst"
@@ -565,8 +565,8 @@ class CacheTests(unittest.TestCase):
             self.assertIsNone(cache.key_fingerprint(key))
             self.assertIsNone(cache.key_group(key))
         tagged = f"{cache.SCHEMA}-{'a' * 64}-123-1-{'b' * 64}"
-        self.assertEqual("a" * 64, cache.key_fingerprint(tagged))
-        self.assertEqual("b" * 64, cache.key_group(tagged))
+        self.assertIsNone(cache.key_fingerprint(tagged))
+        self.assertIsNone(cache.key_group(tagged))
         scoped = tagged + "-scope-" + SCOPE_METADATA["scope"]
         self.assertEqual("a" * 64, cache.key_fingerprint(scoped))
         self.assertEqual("b" * 64, cache.key_group(scoped))
@@ -599,8 +599,8 @@ class CacheTests(unittest.TestCase):
         saved_inputs = {**inputs, "make": {"tools/test": "old recipe"}}
         saved_fingerprint = cache.json_hash(saved_inputs)
         cache.write_json(cache.CACHE / "manifest.json", {
-            **current, "inputs": saved_inputs, "fingerprint": saved_fingerprint,
-            "cache_key": f"{cache.SCHEMA}-{saved_fingerprint}-123-1-{cache.scheduling_group(saved_inputs)}"})
+            **current, **SCOPE_METADATA, "inputs": saved_inputs, "fingerprint": saved_fingerprint,
+            "cache_key": f"{cache.SCHEMA}-{saved_fingerprint}-123-1-{cache.scheduling_group(saved_inputs)}-scope-{SCOPE_METADATA['scope']}"})
         with patch.object(cache, "retire") as retire, patch.object(cache.subprocess, "Popen") as unpack:
             cache.restore()
             retire.assert_not_called()
@@ -610,18 +610,18 @@ class CacheTests(unittest.TestCase):
     def test_confirmed_generation_retires_only_its_group_across_fingerprints(self):
         self.fixture()
         group = "d" * 64
-        current_key = f"{cache.SCHEMA}-{'a' * 64}-456-1-{group}"
-        cache.write_json(cache.RECEIPT, {"key": current_key, "fingerprint": "a" * 64,
+        current_key = f"{cache.SCHEMA}-{'a' * 64}-456-1-{group}-scope-{SCOPE_METADATA['scope']}"
+        cache.write_json(cache.RECEIPT, {**SCOPE_METADATA, "key": current_key, "fingerprint": "a" * 64,
                                         "group": group, "members": ["test"], "ref": "refs/heads/master"})
-        sibling = {"id": 2, "key": f"{cache.SCHEMA}-{'b' * 64}-123-1-{'e' * 64}",
+        sibling = {"id": 2, "key": f"{cache.SCHEMA}-{'b' * 64}-123-1-{'e' * 64}-scope-{'e' * 64}",
                    "ref": "refs/heads/master", "size_in_bytes": 100}
-        previous = {"id": 1, "key": f"{cache.SCHEMA}-{'a' * 64}-123-1-{group}",
+        previous = {"id": 1, "key": f"{cache.SCHEMA}-{'a' * 64}-123-1-{group}-scope-{SCOPE_METADATA['scope']}",
                     "ref": "refs/heads/master", "size_in_bytes": 100}
         legacy = {"id": 3, "key": f"owrt-state-v3-test-{'c' * 64}-123-1",
                   "ref": "refs/heads/master", "size_in_bytes": 100}
         visible = {"id": 4, "key": current_key, "ref": "refs/heads/master", "size_in_bytes": 100}
         other_ref = {**previous, "id": 5, "ref": "refs/heads/other"}
-        other_fingerprint = {**previous, "id": 6, "key": f"{cache.SCHEMA}-{'c' * 64}-123-1-{group}"}
+        other_fingerprint = {**previous, "id": 6, "key": f"{cache.SCHEMA}-{'c' * 64}-123-1-{group}-scope-{SCOPE_METADATA['scope']}"}
         unknown_legacy = {**previous, "id": 7, "key": f"{cache.SCHEMA}-{'f' * 64}-123-1"}
         environment = {"GITHUB_REF": "refs/heads/master", "DEFAULT_BRANCH": "master",
                        "GITHUB_RUN_ID": "456"}
@@ -667,7 +667,7 @@ class CacheTests(unittest.TestCase):
         cache.write_json(cache.RECEIPT, {
             **SCOPE_METADATA, "key": key, "fingerprint": "a" * 64,
             "group": group, "members": ["x86_64"], "ref": "refs/heads/master"})
-        previous = {"id": 1, "key": f"{cache.SCHEMA}-{'b' * 64}-123-1-{'c' * 64}",
+        previous = {"id": 1, "key": f"{cache.SCHEMA}-{'b' * 64}-123-1-{'c' * 64}-scope-{SCOPE_METADATA['scope']}",
                     "ref": "refs/heads/master", "size_in_bytes": 100}
         visible = {**previous, "id": 2, "key": key}
         for replacement in ([], [{**visible, "size_in_bytes": 0}],
@@ -676,71 +676,9 @@ class CacheTests(unittest.TestCase):
                     patch.dict(os.environ, {"GITHUB_REF": "refs/heads/master",
                                             "DEFAULT_BRANCH": "master", "STATE_GROUPS": '{"include":[]}'}), \
                     patch.object(cache, "caches", return_value=[previous, *replacement]), \
-                    patch.object(cache.time, "sleep"), patch.object(cache, "api") as api, \
-                    patch.object(cache, "legacy_retirements") as legacy:
+                    patch.object(cache.time, "sleep"), patch.object(cache, "api") as api:
                 cache.confirm()
             api.assert_not_called()
-            legacy.assert_not_called()
-
-    def test_unscoped_retirement_requires_exact_receipt_and_complete_profile_coverage(self):
-        group = "b" * 64
-        key = f"{cache.SCHEMA}-{'a' * 64}-123-1-{group}"
-        entry = {"id": 1, "key": key, "ref": "refs/heads/master", "size_in_bytes": 100}
-        artifact = {"id": 2, "name": f"state-receipt-{group}-1", "expired": False}
-        previous = {"schema": cache.SCHEMA, "group": group, "producer_attempt": "1",
-                    "run_id": "123", "ref": "refs/heads/master", "artifact_id": 3,
-                    "key": key, "fingerprint": "a" * 64, "members": ["first", "second"],
-                    "input_hashes": {}}
-        for changed, expected in (({}, {1}), ({"members": ["third"]}, set()),
-                                  ({"members": []}, set()), ({"run_id": "999"}, set()),
-                                  ({"ref": "refs/heads/other"}, set()),
-                                  ({"key": key.replace("-123-", "-122-")}, set())):
-            with self.subTest(changed=changed), \
-                    patch.dict(os.environ, {"GITHUB_REF": "refs/heads/master"}), \
-                    patch.object(cache, "artifacts", return_value=[artifact]) as artifacts, \
-                    patch.object(cache, "artifact_json", return_value={**previous, **changed}):
-                self.assertEqual(expected, cache.legacy_retirements(
-                    [entry], {"members": ["first", "second"]}))
-                artifacts.assert_called_once_with("123")
-        with patch.dict(os.environ, {"GITHUB_REF": "refs/heads/master"}), \
-                patch.object(cache, "artifacts", return_value=[artifact]), \
-                patch.object(cache, "artifact_json", return_value=previous):
-            self.assertEqual(set(), cache.legacy_retirements([entry], {"members": ["first"]}))
-
-    def test_missing_unscoped_ownership_is_preserved(self):
-        entry = {"id": 1, "key": f"{cache.SCHEMA}-{'a' * 64}-123-1-{'b' * 64}"}
-        error = urllib.error.HTTPError("https://api.github.com", 404, "missing", {}, None)
-        with patch.object(cache, "artifacts", side_effect=error), patch.object(cache, "api") as api:
-            self.assertEqual(set(), cache.legacy_retirements([entry], {"members": ["x86_64"]}))
-        api.assert_not_called()
-
-    def test_unscoped_snapshot_is_retagged_without_repacking_or_changing_inputs(self):
-        self.fixture()
-        inputs = NATIVE_INPUTS
-        fingerprint = cache.json_hash(inputs)
-        group = cache.scheduling_group(inputs)
-        sources, completion = cache.source_records(), cache.stamps(ROOTS)
-        cache.write_json(cache.PLAN, {
-            **SCOPE_METADATA, "inputs": inputs, "fingerprint": fingerprint, "roots": ROOTS,
-            "sources": sources, "restored_stamps": completion, "restored_downloads": {}})
-        cache.CACHE.mkdir()
-        payload = cache.CACHE / "state.tar.zst"
-        payload.write_bytes(b"existing sealed state")
-        original = {"cache_key": f"{cache.SCHEMA}-{fingerprint}-123-1-{group}",
-                    "inputs": inputs, "fingerprint": fingerprint,
-                    "payload_sha256": cache.digest(payload), "sources": sources, "stamps": completion}
-        cache.write_json(cache.CACHE / "manifest.json", original)
-        with patch.dict(os.environ, {"GITHUB_RUN_ID": "456", "GITHUB_RUN_ATTEMPT": "1"}), \
-                patch.object(cache, "source_records", return_value=sources), \
-                patch.object(cache.subprocess, "run") as run:
-            cache.snapshot()
-        run.assert_not_called()
-        saved = json.loads((cache.CACHE / "manifest.json").read_text())
-        self.assertEqual(SCOPE_METADATA["scope"], cache.key_scope(saved["cache_key"]))
-        self.assertEqual("456", cache.KEY_PATTERN.fullmatch(saved["cache_key"])["run"])
-        for name in ("inputs", "fingerprint", "payload_sha256", "sources", "stamps"):
-            self.assertEqual(original[name], saved[name])
-        self.assertEqual(b"existing sealed state", payload.read_bytes())
 
     def test_scoped_snapshot_receipt_and_publisher_agree(self):
         self.fixture()
@@ -795,8 +733,8 @@ class CacheTests(unittest.TestCase):
         self.fixture()
         inputs = {**NATIVE_INPUTS, "schema": cache.SCHEMA, "root": str(Path.cwd())}
         group = cache.scheduling_group(inputs)
-        key = f"{cache.SCHEMA}-{cache.json_hash(inputs)}-123-1-{group}"
-        saved = {"schema": cache.SCHEMA, "group": group, "producer_attempt": "1",
+        key = f"{cache.SCHEMA}-{cache.json_hash(inputs)}-123-1-{group}-scope-{SCOPE_METADATA['scope']}"
+        saved = {**SCOPE_METADATA, "schema": cache.SCHEMA, "group": group, "producer_attempt": "1",
                  "run_id": "456", "ref": "refs/heads/master", "artifact_id": 3,
                  "key": key, "fingerprint": cache.json_hash(inputs),
                  "input_hashes": cache.input_hashes(inputs)}
@@ -815,7 +753,7 @@ class CacheTests(unittest.TestCase):
                     {"input_hashes": {**saved["input_hashes"], "make": cache.json_hash("different recipe")}},
                     {"ref": "refs/heads/other"}, {"run_id": "999"},
                     {"producer_attempt": "2"},
-                    {"key": f"{cache.SCHEMA}-{cache.json_hash(inputs)}-123-1-{'f' * 64}"}):
+                    {"key": f"{cache.SCHEMA}-{cache.json_hash(inputs)}-123-1-{'f' * 64}-scope-{SCOPE_METADATA['scope']}"}):
                 with self.subTest(changes=changes):
                     saved.update(original)
                     saved.update(changes)
