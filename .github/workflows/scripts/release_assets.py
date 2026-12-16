@@ -16,11 +16,32 @@ IMAGES = (".bin", ".img.gz", ".tar", ".tar.gz")
 PREVIOUS = Path(".ci-release/previous.json")
 
 
+def already_published(target, artifact):
+    # A rerun of a sibling build can reschedule the entire publish matrix.
+    for attempt in range(int(os.environ.get("GITHUB_RUN_ATTEMPT", "1")) - 1, 0, -1):
+        run_id = os.environ["GITHUB_RUN_ID"]
+        path = f"actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100"
+        for job in json.loads(api(path))["jobs"]:
+            if job["name"] != f"Publish ({target})" or not job.get("started_at"):
+                continue
+            if job["started_at"] < artifact["created_at"]:
+                return False
+            if job["conclusion"] == "success" and any(
+                    s["name"] == "Publish GitHub Release" and s["conclusion"] == "success"
+                    for s in job["steps"]):
+                return True
+    return False
+
+
 def select(target):
     matches = [entry for entry in artifacts()
                if entry["name"] == "firmware-" + target and not entry["expired"]]
     if len(matches) > 1:
         raise ValueError("Ambiguous firmware artifacts")
+    if matches and already_published(target, matches[0]):
+        report(f"Skipping previously published artifact for `{target}`.")
+        output("artifact_id", "")
+        return
     output("artifact_id", matches[0]["id"] if matches else "")
     if not matches:
         report(f"No successful firmware artifact for `{target}`; previous release assets retained.")
@@ -28,7 +49,7 @@ def select(target):
 
 def api(path, method="GET"):
     return subprocess.check_output([
-        "gh", "api", "--method", method, "-H", "Accept: " + accept,
+        "gh", "api", "--method", method, "-H", "Accept: application/vnd.github+json",
         f"repos/{os.environ['GITHUB_REPOSITORY']}/{path}",
     ])
 
