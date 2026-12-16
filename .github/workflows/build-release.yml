@@ -329,7 +329,6 @@ jobs:
         run: make download -j8 SOURCE_DATE_EPOCH=0 REVISION=ci-tools
 
       - name: Compile Target and Packages
-        id: compile_firmware
         run: |
           echo "Compiling target kernel, packages, and firmware for ${{ matrix.target }}..."
           set -o pipefail
@@ -401,9 +400,7 @@ jobs:
         (
           github.event_name == 'release' ||
           startsWith(github.ref, 'refs/tags/v') ||
-          github.event.inputs.upload_release == 'true' ||
-          github.event.inputs.upload_release == true ||
-          (github.event_name == 'workflow_dispatch' && github.event.inputs.upload_release != 'false' && github.event.inputs.upload_release != false)
+          inputs.upload_release
         )
       }}
     strategy:
@@ -418,8 +415,6 @@ jobs:
     steps:
       - name: Checkout Source
         uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
 
       - name: Find Successful Target Artifact
         id: artifact
@@ -438,9 +433,6 @@ jobs:
         id: release_info
         if: steps.firmware.outcome == 'success'
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-
           if [ "${{ startsWith(github.ref, 'refs/tags/v') }}" = "true" ]; then
             TAG_NAME="${GITHUB_REF#refs/tags/}"
             echo "Building tagged release: $TAG_NAME"
@@ -448,12 +440,10 @@ jobs:
             echo "release_name=Release $TAG_NAME" >> "$GITHUB_OUTPUT"
             echo "prerelease=false" >> "$GITHUB_OUTPUT"
           else
-            TAG_NAME="nightly"
             echo "No version tag detected. Updating nightly tag to current commit..."
 
             # Update the shared tag only when this target has a successful artifact.
-            git tag -f nightly "${{ github.sha }}"
-            git push -f origin nightly
+            git push origin "+$GITHUB_SHA:refs/tags/nightly"
 
             echo "tag_name=nightly" >> "$GITHUB_OUTPUT"
             echo "release_name=Nightly Build $(date -u +'%Y-%m-%d')" >> "$GITHUB_OUTPUT"
