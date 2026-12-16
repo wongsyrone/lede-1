@@ -9,10 +9,8 @@ Signed-off-by: coolsnowwolf <coolsnowwolf@gmail.com>
 
 --- a/root/etc/config/firewall
 +++ b/root/etc/config/firewall
-@@ -5,6 +5,7 @@
+@@ -5,4 +5,5 @@
  	option forward		REJECT
- # Uncomment this line to disable ipv6 rules
- #	option disable_ipv6	1
 +	option tcpcca		cubic
  	option flow_offloading	1
  	option flow_offloading_hw	1
