@@ -15,8 +15,8 @@ let timer = uloop.timer(1, function() {
 	if (!bus.call('service', 'list', { name: 'nikki' }))
 		exit(1); // procd reconnects the watcher after ubus restarts.
 	// All writes, including provider API requests, run under the native Nikki lock.
-	let status = system(['/usr/libexec/nikki-service-guard', 'sync']);
-	this.set(status == 0 ? 15000 : 5000);
+	system(['/usr/libexec/nikki-service-guard', 'sync']);
+	this.set(5000);
 });
 function schedule() {
 	if (!pending) {

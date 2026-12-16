@@ -127,7 +127,7 @@ function selectors(uci) {
 	return identity;
 }
 
-function dns_guard(uci, bus) {
+function dns_guard(uci, bus, waiting) {
 	let enabled = uci.get('nikki', 'config', 'enabled') == '1'
 		&& uci.get('nikki', 'proxy', 'enabled') == '1';
 	if (!enabled) {
@@ -147,7 +147,12 @@ function dns_guard(uci, bus) {
 		push(devices, sprintf('"%s"', device));
 	}
 	check(length(devices), 'no managed LAN device');
+	// Mihomo opens its DNS sockets before the rule providers finish loading.
+	let hold = waiting && uci.get('nikki', 'config', 'profile') == 'file:default.yaml'
+		&& uci.get('nikki', 'config', 'core_only') != '1';
 	let body = 'table inet nikki_dns_guard {\n'
+		+ (hold ? 'chain input { type filter hook input priority filter - 1; policy accept;\n'
+			+ 'meta l4proto { tcp, udp } th dport 1053 counter drop\n}\n' : '')
 		+ 'chain output { type filter hook output priority filter - 1; policy accept;\n'
 		+ 'oifname != "lo" meta l4proto { tcp, udp } th dport 53 counter drop\n}\n'
 		+ 'chain forward { type filter hook forward priority filter - 1; policy accept;\n'
@@ -168,10 +173,24 @@ function validate_profile(profile, proxies) {
 	let policies = dns['nameserver-policy'];
 	check(keys(policies ?? {})[0] == 'rule-set:external-proxy-domains',
 		'native DNS policy must precede classification policies');
-	let local = keys(policies ?? {})[1];
-	check(type(local) == 'string' && index(local, '+.lan,+.local,') == 0
-		&& sprintf('%.J', policies[local]) == sprintf('%.J', ['127.0.0.1:53']),
-		'local authority must precede classification policies');
+	let local = keys(policies)[1];
+	function loopback(key) {
+		let pool = policies[key];
+		return type(pool) == 'array' && length(pool) == 1 && pool[0] == '127.0.0.1:53';
+	}
+	if (local == 'rule-set:lan-domains') {
+		let reverse = keys(policies)[2];
+		let lan = profile['rule-providers']?.['lan-domains'];
+		check(lan?.type == 'file' && lan.behavior == 'domain'
+			&& index(dns['fake-ip-filter'], local) >= 0 && loopback(local),
+			'local domains must use dnsmasq and bypass fake-IP');
+		check(type(reverse) == 'string' && index(reverse, '+.10.in-addr.arpa,') == 0 && loopback(reverse),
+			'private reverse DNS must use dnsmasq before classification');
+	} else {
+		// Older profiles listed LAN and reverse domains in a single policy.
+		check(type(local) == 'string' && index(local, '+.lan,+.local,') == 0 && loopback(local),
+			'local authority must precede classification policies');
+	}
 	for (let field in ['default-nameserver', 'proxy-server-nameserver', 'nameserver', 'direct-nameserver']) {
 		let pool = dns[field];
 		check(type(pool) == 'array' && length(pool), 'missing encrypted DNS pool');
@@ -180,8 +199,11 @@ function validate_profile(profile, proxies) {
 	}
 	let upstream = policies['rule-set:external-proxy-domains'];
 	check(type(upstream) == 'array' && length(upstream), 'missing independent native DNS policy');
+	// Unqualified bootstrap resolvers are direct only when DNS ignores routing rules.
 	for (let ns in upstream)
-		check(match(ns, /^(https|tls):\/\/[^#]+#DIRECT$/), 'native DNS upstream must be encrypted and direct');
+		check(type(ns) == 'string' && match(ns, /^(https|tls):\/\/[^#]+(#DIRECT)?$/)
+			&& (!dns['respect-rules'] || index(ns, '#DIRECT') >= 0),
+			'native DNS upstream must be encrypted and direct');
 	let domain_provider = profile['rule-providers']?.['external-proxy-domains'];
 	check(domain_provider?.type == 'file' && domain_provider.behavior == 'domain'
 		&& domain_provider.format == 'yaml' && domain_provider.path == runtime + '/domains.yaml',
@@ -189,6 +211,18 @@ function validate_profile(profile, proxies) {
 	for (let proxy in proxies) {
 		let provider = profile['proxy-providers']?.[proxy.provider];
 		check(provider?.type == 'file' && provider.path == proxy.path, 'managed proxy provider path mismatch');
+	}
+}
+
+function check_dns_rules(profile, providers, count) {
+	check(providers?.['external-proxy-domains']?.ruleCount == count, 'domain rule update not confirmed');
+	let dns = profile.dns;
+	for (let key in [...keys(dns['nameserver-policy']), ...dns['fake-ip-filter']]) {
+		if (index(key, 'rule-set:') != 0)
+			continue;
+		for (let name in split(substr(key, 9), ','))
+			if (name != 'external-proxy-domains')
+				check(providers[name]?.ruleCount > 0, 'DNS rule provider is not ready');
 	}
 }
 
@@ -264,8 +298,21 @@ function work() {
 		return; // Explicit standalone use must not depend on a managed provider file.
 	try { state = json(fs.readfile(runtime + '/state.json') ?? '{}'); } catch (e) {}
 	managed = state.managed ?? [];
+	function service_instances(name) {
+		let result = bus.call('service', 'list', { name, verbose: true });
+		check(result != null, 'service status unavailable');
+		return running(result[name]);
+	}
+	let started = active && mode != 'prepare' && fs.stat('/var/run/nikki/started.flag');
+	let core = started ? service_instances('nikki') : [];
+	let epoch = sprintf('%.J', map(core, (p) => {
+		let info = fs.readfile('/proc/' + p.pid + '/stat') ?? '';
+		return [p.pid, split(substr(info, rindex(info, ')') + 2), ' ')[19]];
+	}));
+	if (!length(core) || state.core != epoch)
+		state.core = null;
 	if (mode != 'prepare')
-		dns_guard(uci, bus);
+		dns_guard(uci, bus, !state.core || !state.domains);
 	let publish_only = mode == 'prepare' || !active;
 	let proxies = mappings(uci, publish_only ? [] : addresses(bus), publish_only);
 	let retired = filter(managed, (p) => !length(filter(proxies,
@@ -284,18 +331,12 @@ function work() {
 		for (let proxy in proxies)
 			atomic(proxy.path, withdrawn(proxy.service));
 		atomic_text(runtime + '/domains.yaml', domain_yaml);
+		dns_guard(uci, bus, true);
 		return;
 	}
-	function service_instances(name) {
-		let result = bus.call('service', 'list', { name, verbose: true });
-		check(result != null, 'service status unavailable');
-		return running(result[name]);
-	}
-	let core = active ? service_instances('nikki') : [];
-	if (!active || !length(core) || !fs.stat('/var/run/nikki/started.flag')) {
+	if (!length(core)) {
 		for (let proxy in proxies)
 			atomic(proxy.path, withdrawn(proxy.service));
-		state.core = null;
 		state.admitted = {};
 		atomic(runtime + '/state.json', state);
 		if (mode == 'gate') {
@@ -308,14 +349,14 @@ function work() {
 	check(fs.stat('/sys/fs/cgroup/cgroup.controllers'), 'cgroup v2 is required');
 	let profile_path = '/etc/nikki/run/config.yaml';
 	let profile_hash = sha256(fs.readfile(profile_path) ?? '');
+	if (state.core && state.profile != profile_hash) {
+		state.domains = null;
+		dns_guard(uci, bus, true);
+	}
 	let profile = read_yaml(profile_path);
 	current_profile = profile;
 	validate_profile(profile, proxies);
 	let identity = selectors(uci);
-	let epoch = sprintf('%.J', map(core, (p) => {
-		let info = fs.readfile('/proc/' + p.pid + '/stat') ?? '';
-		return [p.pid, split(substr(info, rindex(info, ')') + 2), ' ')[19]];
-	}));
 	let table = nft_table('nikki');
 	if (state.core != epoch || !length(table)) {
 		check(system(['/bin/sh', '/usr/share/nikki-service-guard/recover.sh']) == 0, 'native routing recovery failed');
@@ -329,13 +370,18 @@ function work() {
 	}
 	state.cgroups = rules_token;
 	state.rules = sha256(table);
-	state.core = epoch;
 	let domains_hash = sha256(sprintf('%.J', domains));
 	let domain_changed = atomic_text(runtime + '/domains.yaml', domain_yaml);
-	if (domain_changed || state.domains != domains_hash || state.profile != profile_hash) {
+	if (state.core != epoch || domain_changed || state.domains != domains_hash || state.profile != profile_hash) {
+		if (state.core && state.domains) {
+			state.domains = null;
+			dns_guard(uci, bus, true);
+		}
 		request(profile, 'PUT', '/providers/rules/external-proxy-domains');
-		let verified = request(profile, 'GET', '/providers/rules').providers?.['external-proxy-domains'];
-		check(verified?.ruleCount == length(domains), 'domain rule update not confirmed');
+		let providers = request(profile, 'GET', '/providers/rules').providers;
+		check_dns_rules(profile, providers, length(domains));
+		dns_guard(uci, bus, false);
+		state.core = epoch;
 		// dnsmasq may still hold an answer learned before the native domain changed.
 		bus.call('service', 'signal', { name: 'dnsmasq', signal: 1 });
 		state.domains = domains_hash;
