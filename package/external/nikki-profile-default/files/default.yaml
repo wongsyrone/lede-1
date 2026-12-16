@@ -102,7 +102,7 @@ proxy-groups:
   proxies:
   - REJECT
   include-all-providers: true
-  exclude-filter: ^__guard_down__|剩|重置|到期|无法|更新|高倍率|域名
+  exclude-filter: &node-exclusions ^__guard_down__|剩|重置|到期|无法|更新|高倍率|域名
   url: https://www.gstatic.com/generate_204
   interval: 120
   lazy: false
@@ -112,7 +112,7 @@ proxy-groups:
   - REJECT
   include-all-providers: true
   filter: "(?i)港|\\b(hk|hong\\s*kong)\\b"
-  exclude-filter: ^__guard_down__|剩|重置|到期|无法|更新|高倍率|域名
+  exclude-filter: *node-exclusions
   tolerance: 100
   url: https://www.gstatic.com/generate_204
   interval: 300
@@ -122,7 +122,7 @@ proxy-groups:
   - REJECT
   include-all-providers: true
   filter: "(?i)日|\\b(jp|japan)\\b"
-  exclude-filter: ^__guard_down__|剩|重置|到期|无法|更新|高倍率|域名
+  exclude-filter: *node-exclusions
   tolerance: 100
   url: https://www.gstatic.com/generate_204
   interval: 300
@@ -132,7 +132,7 @@ proxy-groups:
   - REJECT
   include-all-providers: true
   filter: "(?i)新|\\b(sg|singapore)\\b"
-  exclude-filter: ^__guard_down__|剩|重置|到期|无法|更新|高倍率|域名
+  exclude-filter: *node-exclusions
   tolerance: 100
   url: https://www.gstatic.com/generate_204
   interval: 300
@@ -142,7 +142,7 @@ proxy-groups:
   - REJECT
   include-all-providers: true
   filter: "(?i)台|\\b(tw|taiwan)\\b"
-  exclude-filter: ^__guard_down__|剩|重置|到期|无法|更新|高倍率|域名
+  exclude-filter: *node-exclusions
   tolerance: 100
   url: https://www.gstatic.com/generate_204
   interval: 300
@@ -152,7 +152,7 @@ proxy-groups:
   - REJECT
   include-all-providers: true
   filter: "(?i)韩|首|\\b(kr|south\\s*korea)\\b"
-  exclude-filter: ^__guard_down__|剩|重置|到期|无法|更新|高倍率|域名
+  exclude-filter: *node-exclusions
   tolerance: 100
   url: https://www.gstatic.com/generate_204
   interval: 300
@@ -162,7 +162,7 @@ proxy-groups:
   - REJECT
   include-all-providers: true
   filter: "(?i)美|\\b(us|united\\s*states)\\b"
-  exclude-filter: ^__guard_down__|剩|重置|到期|无法|更新|高倍率|域名
+  exclude-filter: *node-exclusions
   tolerance: 100
   url: https://www.gstatic.com/generate_204
   interval: 300
@@ -172,7 +172,7 @@ proxy-groups:
   - REJECT
   include-all-providers: true
   filter: "(?i)英|\\b(uk|gb|united\\s*kingdom)\\b"
-  exclude-filter: ^__guard_down__|剩|重置|到期|无法|更新|高倍率|域名
+  exclude-filter: *node-exclusions
   tolerance: 100
   url: https://www.gstatic.com/generate_204
   interval: 300
@@ -182,7 +182,7 @@ proxy-groups:
   - REJECT
   include-all-providers: true
   filter: "(?i)德|\\b(de|germany)\\b"
-  exclude-filter: ^__guard_down__|剩|重置|到期|无法|更新|高倍率|域名
+  exclude-filter: *node-exclusions
   tolerance: 100
   url: https://www.gstatic.com/generate_204
   interval: 300
@@ -193,13 +193,13 @@ proxy-groups:
   - DIRECT
   - REJECT
   include-all: true
-  exclude-filter: ^__guard_down__|剩|重置|到期|无法|更新|高倍率|域名
+  exclude-filter: *node-exclusions
 - name: "⚡ 自动选择"
   type: url-test
   proxies:
   - REJECT
   include-all-providers: true
-  exclude-filter: ^__guard_down__|剩|重置|到期|无法|更新|高倍率|域名
+  exclude-filter: *node-exclusions
   url: https://www.gstatic.com/generate_204
   interval: 300
   tolerance: 100

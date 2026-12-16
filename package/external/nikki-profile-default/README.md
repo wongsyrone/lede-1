@@ -57,7 +57,9 @@ Ordinary groups may select other healthy exits according to their own policy.
 
 `nikki-service-guard` prepares RAM providers at S90, gates the native Trojan
 process at S95, and waits for Nikki's encrypted bootstrap resolver at S99.
-procd owns finite crash recovery. The watcher checks service notifications and
+procd owns finite crash recovery. The watcher coalesces service events for one
+second. After a successful sync it checks again in 15 seconds, or in 5 seconds
+after a failure. It checks service notifications and
 cgroup identity, renders Nikki's upstream rules under its native lock, and uses
 the provider API to admit or withdraw local listeners without a core restart.
 It derives native domains from the unchanged Trojan JSON and excludes them from

@@ -3,7 +3,7 @@ include $(CURDIR)/rules.mk
 
 PKG_NAME:=nikki-profile-default
 PKG_VERSION:=$(or $(RULES_VERSION),2026.10.16)
-PKG_RELEASE:=4
+PKG_RELEASE:=5
 PKG_LICENSE:=GPL-3.0-only
 PKG_LICENSE_FILES:=LICENSE.rules
 PKG_FILE_DEPENDS:=$(CURDIR)/rules.mk
@@ -15,7 +15,7 @@ define Package/nikki-profile-default
   CATEGORY:=Network
   TITLE:=Public router profile and initial rule data for Nikki
   PKGARCH:=all
-  DEPENDS:=+nikki +nikki-service-guard +@KERNEL_CGROUPS +@KERNEL_CGROUP_BPF
+  DEPENDS:=+nikki-service-guard +@KERNEL_CGROUPS +@KERNEL_CGROUP_BPF
 endef
 
 define RuleDownload
