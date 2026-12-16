@@ -82,45 +82,10 @@ class ReleaseTests(unittest.TestCase):
             with self.assertRaises(subprocess.CalledProcessError):
                 release.get_release("nightly")
 
-    def test_previous_legacy_index_protects_files_shared_with_other_targets(self):
-        assets = [
-            {"id": 1, "name": "sha256sums-first.txt"},
-            {"id": 2, "name": "sha256sums-first-extra.txt"},
-            {"id": 3, "name": "sha256sums-all.txt"},
-        ]
-        indexes = {
-            1: "a" * 64 + "  old-first.bin\n" + "b" * 64 + "  shared.json\n",
-            2: "b" * 64 + "  shared.json\n" + "c" * 64 + "  other.bin\n",
-        }
-        with patch.object(release, "get_release", return_value={"id": 99}), \
-                patch.object(release, "assets", return_value=assets), \
-                patch.object(release, "read_index", side_effect=lambda entry: indexes[entry["id"]]):
-            release.prepare("first", "nightly")
-        saved = json.loads(release.PREVIOUS.read_text())
-        self.assertEqual(["old-first.bin"], saved["legacy"])
-        self.assertEqual(99, saved["release_id"])
-
-    def test_broken_foreign_index_does_not_block_target_publication_or_guess_ownership(self):
-        entries = [{"id": 1, "name": "sha256sums-first.txt"},
-                   {"id": 2, "name": "sha256sums-second.txt"}]
-        for foreign in ("invalid checksum\n", subprocess.CalledProcessError(1, ["gh"])):
-            def read(entry):
-                if entry["id"] == 1:
-                    return "a" * 64 + "  old-first.bin\n"
-                if isinstance(foreign, Exception):
-                    raise foreign
-                return foreign
-            with self.subTest(foreign=foreign), \
-                    patch.object(release, "get_release", return_value={"id": 99}), \
-                    patch.object(release, "assets", return_value=entries), \
-                    patch.object(release, "read_index", side_effect=read):
-                release.prepare("first", "nightly")
-                self.assertEqual([], json.loads(release.PREVIOUS.read_text())["legacy"])
-
     def test_verified_upload_retires_only_this_targets_old_assets(self):
         self.package()
         release.write_json(release.PREVIOUS, {
-            "target": "first", "tag": "nightly", "release_id": 99, "legacy": ["legacy-first.bin"]})
+            "target": "first", "tag": "nightly", "release_id": 99})
         old = [
             {"id": 11, "name": "first--openwrt-2026-10-14-device.bin"},
             {"id": 12, "name": "first-extra--openwrt-2026-10-14-device.bin"},
@@ -132,14 +97,13 @@ class ReleaseTests(unittest.TestCase):
                 patch.object(release, "assets", return_value=self.remote_assets() + old), \
                 patch.object(release, "api") as api:
             release.retire("first", "nightly", self.directory)
-        self.assertEqual([("releases/assets/11", "DELETE"), ("releases/assets/13", "DELETE"),
-                          ("releases/assets/15", "DELETE")],
+        self.assertEqual([("releases/assets/11", "DELETE")],
                          [call.args for call in api.call_args_list])
 
     def test_failed_incomplete_or_changed_upload_keeps_previous_assets(self):
         self.package()
         release.write_json(release.PREVIOUS, {
-            "target": "first", "tag": "nightly", "release_id": 99, "legacy": ["old.bin"]})
+            "target": "first", "tag": "nightly", "release_id": 99})
         complete = self.remote_assets()
         for entries in (complete[:-1], [{**entry, "digest": "sha256:" + "f" * 64}
                                         for entry in complete]):
@@ -156,7 +120,7 @@ class ReleaseTests(unittest.TestCase):
         for changed in ({"target": "second"}, {"release_id": 100}):
             release.write_json(release.PREVIOUS, {
                 "target": "first", "tag": "nightly", "release_id": 99,
-                "legacy": ["old.bin"], **changed})
+                **changed})
             with patch.object(release, "get_release", return_value={"id": 99}), \
                     patch.object(release, "api") as api:
                 with self.assertRaisesRegex(ValueError, "identity"):
@@ -166,7 +130,7 @@ class ReleaseTests(unittest.TestCase):
     def test_empty_replacement_cannot_remove_previous_firmware(self):
         (self.directory / "sha256sums-first.txt").touch()
         release.write_json(release.PREVIOUS, {
-            "target": "first", "tag": "nightly", "release_id": 99, "legacy": ["old.bin"]})
+            "target": "first", "tag": "nightly", "release_id": 99})
         with patch.object(release, "get_release", return_value={"id": 99}), \
                 patch.object(release, "assets", return_value=[]), \
                 patch.object(release, "api") as api:

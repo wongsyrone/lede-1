@@ -24,7 +24,7 @@ def select(target):
         report(f"No successful firmware artifact for `{target}`; previous release assets retained.")
 
 
-def api(path, method="GET", accept="application/vnd.github+json"):
+def api(path, method="GET"):
     return subprocess.check_output([
         "gh", "api", "--method", method, "-H", "Accept: " + accept,
         f"repos/{os.environ['GITHUB_REPOSITORY']}/{path}",
@@ -61,13 +61,6 @@ def checksum_names(text):
     return names
 
 
-def read_index(entry):
-    data = api(f"releases/assets/{entry['id']}", accept="application/octet-stream")
-    if len(data) > 1_000_000:
-        raise ValueError("Unexpected release checksum index size")
-    return data.decode()
-
-
 def package(target, directory):
     files = sorted(directory.iterdir())
     if not any(path.name.endswith((".bin", ".img.gz", ".tar", ".tar.gz")) for path in files):
@@ -85,26 +78,8 @@ def package(target, directory):
 
 def prepare(target, tag):
     release = get_release(tag)
-    owned, protected = set(), set()
-    legacy_verified = True
-    if release:
-        for entry in assets(release["id"]):
-            match = re.fullmatch(r"sha256sums-([A-Za-z0-9_.-]+)\.txt", entry["name"])
-            if match and match[1] != "all":
-                try:
-                    names = checksum_names(read_index(entry))
-                except (ValueError, subprocess.CalledProcessError) as error:
-                    legacy_verified = False
-                    report(f"::warning::Legacy ownership unavailable for {entry['name']}: {error}; "
-                           "unprefixed assets will be retained.")
-                    continue
-                if match[1] == target:
-                    owned.update(names)
-                else:
-                    protected.update(names)
     write_json(PREVIOUS, {
         "target": target, "tag": tag, "release_id": release["id"] if release else None,
-        "legacy": sorted(owned - protected) if legacy_verified else [],
     })
     report(f"Recorded previous release ownership for `{target}`.")
 
@@ -129,11 +104,9 @@ def retire(target, tag, directory):
                 visible[0]["size"] != path.stat().st_size or
                 visible[0].get("digest") != "sha256:" + digest(path)):
             raise ValueError(f"New release asset not confirmed: {name}; previous assets retained")
-    legacy = set(previous["legacy"])
     for entry in entries:
         name = entry["name"]
-        if name not in current and (
-                name.startswith(target + "--") or name in legacy or name == "sha256sums-all.txt"):
+        if name not in current and name.startswith(target + "--"):
             api(f"releases/assets/{entry['id']}", "DELETE")
             report(f"Retired previous nightly asset: `{name}`")
     report(f"Confirmed latest nightly assets for `{target}`; other targets retained.")
