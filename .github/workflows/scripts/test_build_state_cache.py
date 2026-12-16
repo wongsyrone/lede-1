@@ -210,6 +210,14 @@ class CacheTests(unittest.TestCase):
         self.assertEqual(builds[1]["group"], builds[2]["group"])
         self.assertNotEqual(builds[0]["group"], builds[1]["group"])
 
+    def test_producer_plans_each_member_once_and_emits_representative(self):
+        group = cache.scheduling_group(NATIVE_INPUTS)
+        with patch.object(cache, "configure"), patch.object(
+                cache, "plan", return_value={"inputs": NATIVE_INPUTS}) as plan:
+            cache.check_group(group, ["first", "second"])
+        self.assertEqual([("second", False), ("first", True)],
+                         [(call.args[0], call.kwargs["emit"]) for call in plan.call_args_list])
+
     def test_producer_rechecks_actual_member_inputs(self):
         base = NATIVE_INPUTS
         other = {**base, "make": {"tools/test": "changed recipe"}}

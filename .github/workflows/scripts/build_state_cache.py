@@ -271,14 +271,13 @@ def check_group(group, members):
     # End with the representative profile's config and plan.
     for target in reversed(members):
         configure(target)
-        current = plan(target, emit=False)
+        current = plan(target, emit=target == members[0])
         if scheduling_group(current["inputs"]) != group or (
                 expected is not None and current["inputs"] != expected):
             raise ValueError("Producer inputs differ from the proposed shared group; consumers must build independently")
         expected = current["inputs"]
     if expected is None:
         raise ValueError("Empty toolchain group")
-    plan(members[0])
 
 
 def stamps(roots):
