@@ -4,7 +4,7 @@ import * as fs from 'fs';
 import { cursor } from 'uci';
 import { connect } from 'ubus';
 import { sha256 } from 'digest';
-import { runtime, down_prefix, check, identifier, quote, read_yaml, atomic, atomic_text,
+import { runtime, check, identifier, quote, read_yaml, atomic, atomic_text,
 	domain, real_address, nodes, ready, request, withdrawn } from './common.uc';
 
 let state = {};
@@ -25,14 +25,23 @@ function nft_table(name) {
 	return pipe?.close() == 0 ? text : '';
 }
 
-function nft_apply(name, body) {
-	let previous = nft_table(name);
+function nft_apply(name, body, previous) {
 	let text = (length(previous) ? 'delete table inet ' + name + '\n' : '') + body;
 	let path = runtime + '/transaction.nft';
 	check(fs.writefile(path, text) == length(text), 'cannot write nft transaction');
 	check(system(['nft', '-c', '-f', path]) == 0, 'invalid nft transaction');
 	check(system(['nft', '-f', path]) == 0, 'nft transaction failed');
-	check(length(nft_table(name)) > 0, 'nft table missing after commit');
+	let actual = nft_table(name);
+	check(length(actual) > 0, 'nft table missing after commit');
+	return actual;
+}
+
+function sync_guard(name, body, token, policy, rules) {
+	let actual = nft_table(name);
+	if (state[policy] != token || !length(actual) || state[rules] != sha256(actual))
+		actual = nft_apply(name, body, actual);
+	state[policy] = token;
+	state[rules] = sha256(actual);
 }
 
 function running(service) {
@@ -50,7 +59,7 @@ function addresses(bus) {
 	return uniq(result);
 }
 
-function mappings(uci, local_addresses, prepare) {
+function mappings(uci, local_addresses, publish_only) {
 	let result = [];
 	let seen = {};
 	uci.foreach('nikki_service_guard', 'proxy', (cfg) => {
@@ -82,8 +91,8 @@ function mappings(uci, local_addresses, prepare) {
 		push(result, {
 			service: cfg.service, provider: cfg.provider,
 			path: runtime + '/' + cfg.provider + '.yaml',
-			// Preparation publishes only REJECT; live locality is checked before admission.
-			nodes: prepare ? [] : nodes(read_yaml(source), local_addresses), domain: remote, native_hash,
+			// Inactive and bootstrap states publish only REJECT; live locality is checked before admission.
+			nodes: publish_only ? [] : nodes(read_yaml(source), local_addresses), domain: remote, native_hash,
 		});
 	});
 	return result;
@@ -118,7 +127,7 @@ function selectors(uci) {
 	return identity;
 }
 
-function dns_guard(uci, bus, state) {
+function dns_guard(uci, bus) {
 	let enabled = uci.get('nikki', 'config', 'enabled') == '1'
 		&& uci.get('nikki', 'proxy', 'enabled') == '1';
 	if (!enabled) {
@@ -145,12 +154,7 @@ function dns_guard(uci, bus, state) {
 		+ 'iifname { ' + join(', ', uniq(devices)) + ' } meta l4proto { tcp, udp } th dport 53 counter drop\n}\n'
 		+ 'chain dstnat { type nat hook prerouting priority dstnat - 1; policy accept;\n'
 		+ 'iifname { ' + join(', ', uniq(devices)) + ' } meta l4proto { tcp, udp } th dport 53 counter redirect to :1053\n}\n}\n';
-	let hash = sha256(body);
-	let actual = nft_table('nikki_dns_guard');
-	if (state.dns_policy != hash || !length(actual) || state.dns_rules != sha256(actual))
-		nft_apply('nikki_dns_guard', body);
-	state.dns_policy = hash;
-	state.dns_rules = sha256(nft_table('nikki_dns_guard'));
+	sync_guard('nikki_dns_guard', body, sha256(body), 'dns_policy', 'dns_rules');
 }
 
 function validate_profile(profile, proxies) {
@@ -204,12 +208,8 @@ function proxy_guard(proxies, allowed) {
 		}
 	let body = 'table inet nikki_proxy_guard {\nchain output {\n'
 		+ 'type filter hook output priority filter - 2; policy accept;\n' + join('\n', uniq(rules)) + '\n}\n}\n';
-	let actual = nft_table('nikki_proxy_guard');
 	let token = sha256(body + ':' + fs.stat('/sys/fs/cgroup/services/nikki').inode);
-	if (state.quarantine != token || !length(actual) || state.quarantine_rules != sha256(actual))
-		nft_apply('nikki_proxy_guard', body);
-	state.quarantine = token;
-	state.quarantine_rules = sha256(nft_table('nikki_proxy_guard'));
+	sync_guard('nikki_proxy_guard', body, token, 'quarantine', 'quarantine_rules');
 }
 
 function provider_names(profile, name) {
@@ -221,19 +221,16 @@ function provider_names(profile, name) {
 function apply_provider(profile, proxy, desired) {
 	let expected = sort(map(desired.proxies, (p) => p.name));
 	let changed = atomic(proxy.path, desired);
-	let current = provider_names(profile, proxy.provider);
 	let token = sha256(sprintf('%.J', desired));
 	state.applied ??= {};
-	if (changed || state.applied[proxy.provider] != token || sprintf('%.J', current) != sprintf('%.J', expected)) {
-		// A timed-out PUT remains unconfirmed even when names match: credentials may have changed.
-		let confirmed = false;
-		try { request(profile, 'PUT', '/providers/proxies/' + proxy.provider); confirmed = true; } catch (e) {}
-		current = provider_names(profile, proxy.provider);
-		check(confirmed, 'provider request outcome ambiguous; quarantined until retry');
-	}
-	check(sprintf('%.J', current) == sprintf('%.J', expected), 'provider update not confirmed');
+	if (!changed && state.applied[proxy.provider] == token
+		&& sprintf('%.J', provider_names(profile, proxy.provider)) == sprintf('%.J', expected))
+		return;
+	// A timed-out PUT must fail even when names match: credentials may have changed.
+	request(profile, 'PUT', '/providers/proxies/' + proxy.provider);
+	check(sprintf('%.J', provider_names(profile, proxy.provider)) == sprintf('%.J', expected),
+		'provider update not confirmed');
 	state.applied[proxy.provider] = token;
-	return changed;
 }
 
 function disconnect(profile, names) {
@@ -268,8 +265,9 @@ function work() {
 	try { state = json(fs.readfile(runtime + '/state.json') ?? '{}'); } catch (e) {}
 	managed = state.managed ?? [];
 	if (mode != 'prepare')
-		dns_guard(uci, bus, state);
-	let proxies = mappings(uci, addresses(bus), mode == 'prepare');
+		dns_guard(uci, bus);
+	let publish_only = mode == 'prepare' || !active;
+	let proxies = mappings(uci, publish_only ? [] : addresses(bus), publish_only);
 	let retired = filter(managed, (p) => !length(filter(proxies,
 		(v) => v.provider == p.provider && v.service == p.service)));
 	// Keep previous endpoints until withdrawal is confirmed, including removed mappings.
@@ -288,9 +286,12 @@ function work() {
 		atomic_text(runtime + '/domains.yaml', domain_yaml);
 		return;
 	}
-	let all = bus.call('service', 'list', { verbose: true });
-	check(all != null, 'service status unavailable');
-	let core = running(all.nikki);
+	function service_instances(name) {
+		let result = bus.call('service', 'list', { name, verbose: true });
+		check(result != null, 'service status unavailable');
+		return running(result[name]);
+	}
+	let core = active ? service_instances('nikki') : [];
 	if (!active || !length(core) || !fs.stat('/var/run/nikki/started.flag')) {
 		for (let proxy in proxies)
 			atomic(proxy.path, withdrawn(proxy.service));
@@ -324,20 +325,20 @@ function work() {
 	if (state.cgroups != rules_token || state.rules != sha256(table) || !length(table)) {
 		let rendered = capture(['utpl', '-S', '/etc/nikki/ucode/hijack.ut']);
 		check(index(rendered, 'table inet nikki {') >= 0, 'native template did not render');
-		nft_apply('nikki', rendered);
-		table = nft_table('nikki');
+		table = nft_apply('nikki', rendered, table);
 	}
 	state.cgroups = rules_token;
 	state.rules = sha256(table);
 	state.core = epoch;
+	let domains_hash = sha256(sprintf('%.J', domains));
 	let domain_changed = atomic_text(runtime + '/domains.yaml', domain_yaml);
-	if (domain_changed || state.domains != sha256(sprintf('%.J', domains)) || state.profile != profile_hash) {
+	if (domain_changed || state.domains != domains_hash || state.profile != profile_hash) {
 		request(profile, 'PUT', '/providers/rules/external-proxy-domains');
 		let verified = request(profile, 'GET', '/providers/rules').providers?.['external-proxy-domains'];
 		check(verified?.ruleCount == length(domains), 'domain rule update not confirmed');
 		// dnsmasq may still hold an answer learned before the native domain changed.
 		bus.call('service', 'signal', { name: 'dnsmasq', signal: 1 });
-		state.domains = sha256(sprintf('%.J', domains));
+		state.domains = domains_hash;
 	}
 	let old_admitted = state.admitted ?? {};
 	state.admitted = {};
@@ -353,7 +354,7 @@ function work() {
 		delete old_admitted[proxy.service];
 	}
 	for (let proxy in proxies) {
-		let instances = running(all[proxy.service]);
+		let instances = service_instances(proxy.service);
 		let cgroup = 'services/' + proxy.service;
 		let bypass = index(table, '"' + cgroup + '"') >= 0;
 		let valid_config = !proxy.native_hash || length(filter(instances,

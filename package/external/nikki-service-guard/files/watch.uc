@@ -1,7 +1,6 @@
 #!/usr/bin/ucode -S
 'use strict';
 
-import * as fs from 'fs';
 import * as ubus from 'ubus';
 import * as uloop from 'uloop';
 
@@ -11,15 +10,18 @@ if (!bus)
 	exit(1);
 
 let pending = false;
-let debounce = uloop.timer(0, () => {
+let timer = uloop.timer(1, function() {
 	pending = false;
+	if (!bus.call('service', 'list', { name: 'nikki' }))
+		exit(1); // procd reconnects the watcher after ubus restarts.
 	// All writes, including provider API requests, run under the native Nikki lock.
-	system(['/usr/libexec/nikki-service-guard', 'sync']);
+	let status = system(['/usr/libexec/nikki-service-guard', 'sync']);
+	this.set(status == 0 ? 15000 : 5000);
 });
 function schedule() {
 	if (!pending) {
 		pending = true;
-		debounce.set(1000);
+		timer.set(1000);
 	}
 }
 let sub = bus.subscriber((event) => {
@@ -28,13 +30,6 @@ let sub = bus.subscriber((event) => {
 }, () => schedule());
 if (!sub || !sub.subscribe('service'))
 	exit(1);
-
-let timer = uloop.timer(1, function() {
-	if (!bus.call('service', 'list', { name: 'nikki' }))
-		exit(1); // procd reconnects the watcher after ubus restarts.
-	schedule();
-	this.set(5000);
-});
 // ubus.connect() reinitializes uloop signals; restore kernel termination after setup.
 assert(signal('TERM', 'default') == 'default');
 assert(signal('INT', 'default') == 'default');
