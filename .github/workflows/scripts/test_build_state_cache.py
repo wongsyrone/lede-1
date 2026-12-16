@@ -120,7 +120,7 @@ class CacheTests(unittest.TestCase):
         with patch.dict(os.environ, {"DEFAULT_BRANCH": "master", "GITHUB_REF": "refs/heads/master"}), \
                 patch.object(cache, "caches", return_value=[previous]) as caches, \
                 patch.object(cache, "api") as api, patch.object(cache.time, "sleep"):
-            cache.confirm()
+            cache.confirm(json.loads(cache.RECEIPT.read_text()), set())
         api.assert_not_called()
         self.assertEqual(4, caches.call_count)
 
@@ -254,7 +254,8 @@ class CacheTests(unittest.TestCase):
             {"id": 4, "name": f"state-receipt-{'b' * 64}-1", "expired": False},
         ]
         persisted = {"id": 5, "key": key, "ref": "refs/heads/master", "size_in_bytes": 100}
-        with patch.dict(os.environ, {"DEFAULT_BRANCH": "master"}), \
+        with patch.dict(os.environ, {"DEFAULT_BRANCH": "master", "GITHUB_REF": "refs/heads/master",
+                                     "STATE_GROUPS": '{"include":[]}'}), \
                 patch.object(cache, "artifacts", return_value=entries), \
                 patch.object(cache, "artifact_json", return_value=[{"key": key, "ref": "refs/heads/master"}]), \
                 patch.object(cache, "caches", return_value=[
@@ -264,6 +265,43 @@ class CacheTests(unittest.TestCase):
         self.assertEqual([("caches/5", "DELETE"), ("artifacts/1", "DELETE"),
                           ("artifacts/2", "DELETE"), ("artifacts/3", "DELETE")],
                          [call.args for call in api.call_args_list])
+
+    def test_finalize_only_confirms_current_attempt_on_default_branch(self):
+        groups = {"arm", "x86"}
+        env = {"DEFAULT_BRANCH": "master", "GITHUB_REF": "refs/heads/master",
+               "GITHUB_RUN_ATTEMPT": "2", "STATE_GROUPS": json.dumps(
+                   {"include": [{"group": group} for group in groups]})}
+        current = {"verified": True, "producer_attempt": "2", "key": "new", "ref": env["GITHUB_REF"]}
+        receipts = {"arm": current, "x86": {**current, "producer_attempt": "1"}}
+        with patch.dict(os.environ, env), patch.object(cache, "artifacts", return_value=[]), \
+                patch.object(cache, "load_receipts", return_value=receipts) as load, \
+                patch.object(cache, "confirm") as confirm:
+            cache.finalize()
+            load.assert_called_once_with([], groups)
+            confirm.assert_called_once_with(current, groups)
+            receipts["arm"] = {**current, "verified": False}
+            cache.finalize()
+            confirm.assert_called_once()
+            receipts["arm"] = current
+            os.environ["GITHUB_REF"] = "refs/tags/v1"
+            cache.finalize()
+            confirm.assert_called_once()
+
+    def test_rejected_replacement_cannot_retire_previous_generation(self):
+        key = f"{cache.SCHEMA}-{'a' * 64}-123-1-{'b' * 64}-scope-{SCOPE_METADATA['scope']}"
+        group = cache.scheduling_group(NATIVE_INPUTS)
+        ref = "refs/heads/master"
+        env = {"DEFAULT_BRANCH": "master", "GITHUB_REF": ref, "GITHUB_RUN_ATTEMPT": "1",
+               "STATE_GROUPS": json.dumps({"include": [{"group": group}]})}
+        saved = {"verified": True, "producer_attempt": "1", "key": key, "ref": ref}
+        rejected = {"id": 5, "name": "state-rejections-build-x86_64-1", "expired": False}
+        with patch.dict(os.environ, env), patch.object(cache, "artifacts", return_value=[rejected]), \
+                patch.object(cache, "artifact_json", return_value=[saved]), \
+                patch.object(cache, "load_receipts", return_value={group: saved}), \
+                patch.object(cache, "caches", return_value=[]), patch.object(cache, "api"), \
+                patch.object(cache, "confirm") as confirm:
+            cache.finalize()
+            confirm.assert_not_called()
 
     def test_rerun_uses_real_producer_attempt_and_falls_back_to_recorded_key(self):
         self.fixture()
@@ -656,7 +694,7 @@ class CacheTests(unittest.TestCase):
             with patch.object(cache, "caches", return_value=[
                     previous, sibling, legacy, visible, other_ref, other_fingerprint,
                     unknown_legacy]):
-                cache.confirm()
+                cache.confirm(json.loads(cache.RECEIPT.read_text()), set())
             self.assertEqual([("caches/1", "DELETE"), ("caches/6", "DELETE")],
                              [call.args for call in api.call_args_list])
 
@@ -683,7 +721,7 @@ class CacheTests(unittest.TestCase):
                 patch.object(cache, "caches", return_value=[
                     old, sibling, same_group, visible, other_ref, variant, unrelated]), \
                 patch.object(cache, "api") as api:
-            cache.confirm()
+            cache.confirm(json.loads(cache.RECEIPT.read_text()), {group, active})
         self.assertEqual([("caches/1", "DELETE"), ("caches/3", "DELETE")],
                          [call.args for call in api.call_args_list])
 
@@ -704,7 +742,7 @@ class CacheTests(unittest.TestCase):
                                             "DEFAULT_BRANCH": "master", "STATE_GROUPS": '{"include":[]}'}), \
                     patch.object(cache, "caches", return_value=[previous, *replacement]), \
                     patch.object(cache.time, "sleep"), patch.object(cache, "api") as api:
-                cache.confirm()
+                cache.confirm(json.loads(cache.RECEIPT.read_text()), set())
             api.assert_not_called()
 
     def test_scoped_snapshot_receipt_and_publisher_agree(self):
@@ -720,12 +758,14 @@ class CacheTests(unittest.TestCase):
                        "STATE_ARTIFACT_ID": "123"}
         with patch.dict(os.environ, environment):
             cache.snapshot()
-            cache.receipt(group, ["x86_64"])
-            saved = json.loads(cache.RECEIPT.read_text())
+            cache.receipt(group)
             with patch.object(cache, "caches", return_value=[]), \
                     patch.object(cache, "output") as output:
                 cache.admit()
                 self.assertEqual("true", dict(call.args for call in output.call_args_list)["save"])
+            saved = json.loads(cache.RECEIPT.read_text())
+            self.assertTrue(saved["verified"])
+            self.assertEqual(saved["key"], dict(call.args for call in output.call_args_list)["key"])
             artifact = {"id": 124, "name": f"state-receipt-{group}-1", "expired": False}
             with patch.object(cache, "artifact_json", return_value=saved):
                 self.assertEqual(saved, cache.load_receipts([artifact])[group])

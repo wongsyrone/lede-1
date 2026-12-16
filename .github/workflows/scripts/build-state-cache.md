@@ -71,11 +71,10 @@ restore independent copies with their own final configs. Two compatible
 Linksys profiles therefore share one producer and one persistent generation.
 `force_rebuild` forces each producer once; its consumers can use that new state.
 
-The cache publisher matrix uses `max-parallel: 1`. Firmware starts after its
-publication attempts, so toolchain saving precedes firmware failures. Failed
-groups or publishers do not skip otherwise valid firmware jobs; missing
-handoffs fall back to compatible cache or a cold build. Firmware/package failures
-alone do not retire toolchains.
+Each tools runner verifies and saves its own snapshot before firmware builds
+start. This avoids a second download on a dedicated cache runner. Each build
+can fall back to a compatible cache or a cold build if the handoff fails.
+A firmware failure alone does not retire a toolchain.
 
 Artifacts contain sealed tar payloads, with hidden paths explicitly enabled
 and outer compression disabled. Payload names contain group and producer
@@ -85,11 +84,11 @@ attempt differs; if the payload was cleaned or expired, the recorded exact
 cache generation is tried first and validated again.
 
 Payload artifacts have one-day retention and are explicitly removed after
-publishers and consumers finish. This is transient artifact storage, separate
+producers and consumers finish. This is transient artifact storage, separate
 from the cache quota and subject to the account's artifact limits. Upload errors
 or quota exhaustion cause normal build fallback.
 
-## Serialized publication and retirement
+## Parallel cache publication and serial retirement
 
 Only the default branch writes persistent state. `owrt-state-v4` keys contain
 the full compatibility fingerprint, run ID, attempt, scheduling group, and a
@@ -107,9 +106,9 @@ limit. The configured 10GB repository quota and capacity/idle eviction belong
 to GitHub. No other group is deleted to reserve space before an upload.
 
 Replacement uploads precede retirement within the same retention scope.
-The publisher
-must confirm the exact key/ref and a visible cache ID through the API; a save
-action's success alone is insufficient. Confirmation failure retains previous
+The finalizer considers only verified receipts from the current attempt on
+the default branch. It skips rejected keys and requires a single visible,
+nonempty cache entry for the exact key and ref. If confirmation fails, it keeps prior
 generations. Once confirmed, the scope keeps one persistent generation even when
 common-source or compiler changes create a different scheduling group. The
 prepare job's complete group plan protects other groups required by this run;
@@ -149,26 +148,6 @@ number of native tool rebuilds is acceptable. A cache-hit message alone is not
 evidence of avoided builds. Do not add tool-specific exceptions just to obtain
 zero stamp changes or weaken restore validation to avoid native rebuilds.
 
-### Temporary unscoped-v4 migration (2026-10-21)
-
-Older v4 keys lack the retention scope. They remain restorable using their
-original strict fingerprint and group checks. A warm unchanged snapshot receives
-a scoped key and matching metadata without repacking its payload or altering
-its native inputs, source timestamps, or completion stamps.
-
-After a scoped replacement is visible, an old group is retired only when its
-origin run's exact key/ref receipt proves that every member profile is covered
-by the new producer. Missing or expired ownership metadata preserves the cache;
-unknown caches must not be classified by archive size or hash guessing.
-Same-group retirement continues to work without historical metadata.
-
-Removal criterion: after the default branch has successfully published scoped
-generations for all supported target groups and the live cache inventory has no
-unscoped v4 keys, remove `legacy_retirements`, its optional origin-run receipt
-lookup parameters, unscoped key/metadata acceptance, and the metadata-only
-snapshot retagging branch together. No production build-source migration is
-involved.
-
 ## Independent target releases
 
 Release publication uses a serial target matrix with `fail-fast: false`.
@@ -183,12 +162,7 @@ Each target has its own `sha256sums-<target>.txt`. Nightly remains one release,
 with the latest successful set for each target. Once all new target assets are
 confirmed by remote name, size, uploaded state, and SHA-256 digest, obsolete
 filenames within that target's namespace are removed, including older dates.
-Old unprefixed assets are migrated using their existing per-target checksum
-indexes; filenames also referenced by another target are protected.
-An unreadable historical checksum index only disables legacy unprefixed
-retirement; it does not block publication or namespaced retirement for a target.
-The obsolete aggregate `sha256sums-all.txt` is removed because it cannot
-describe a nightly containing independently updated targets.
+Files outside that namespace are left alone.
 
 The release service cannot atomically replace several files. If an upload
 fails, retirement is skipped and previous differently named firmware files

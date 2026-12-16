@@ -622,10 +622,10 @@ def snapshot():
     output("handoff", "true")
 
 
-def receipt(group, members):
+def receipt(group):
     saved = json.loads((CACHE / "manifest.json").read_text())
     write_json(RECEIPT, {
-        "schema": SCHEMA, "group": group, "members": members,
+        "schema": SCHEMA, "group": group,
         "fingerprint": saved["fingerprint"], "key": saved["cache_key"],
         "artifact_id": int(os.environ["STATE_ARTIFACT_ID"]),
         "producer_attempt": os.environ.get("GITHUB_RUN_ATTEMPT", "1"),
@@ -679,7 +679,7 @@ def load_receipts(entries, groups=None):
     return result
 
 
-def select(group, publisher=False):
+def select(group):
     output("artifact_id", "")
     output("key", "")
     try:
@@ -688,16 +688,14 @@ def select(group, publisher=False):
         if saved is None:
             report("No producer receipt; normal cache lookup or cold build will be used.")
             return
-        if not publisher:
-            current = json.loads(PLAN.read_text())
-            expected = input_hashes(current["inputs"])
-            actual = saved["input_hashes"]
-            if actual != expected:
-                changed = sorted(name for name in expected.keys() | actual.keys()
-                                 if expected.get(name) != actual.get(name))
-                report(f"Producer is incompatible in {changed}; building this profile independently.")
-                return
-        write_json(RECEIPT, saved)
+        current = json.loads(PLAN.read_text())
+        expected = input_hashes(current["inputs"])
+        actual = saved["input_hashes"]
+        if actual != expected:
+            changed = sorted(name for name in expected.keys() | actual.keys()
+                             if expected.get(name) != actual.get(name))
+            report(f"Producer is incompatible in {changed}; building this profile independently.")
+            return
         output("key", saved["key"])
         name = f"state-payload-{group}-{saved['producer_attempt']}"
         if any(entry["id"] == saved["artifact_id"] and entry["name"] == name and
@@ -738,27 +736,20 @@ def admit():
             saved.get("scope") != manifest.get("scope") or
             digest(payload) != manifest["payload_sha256"]):
         raise ValueError("Publisher received a damaged or mismatched snapshot")
+    # Only verified receipts may authorize retirement in the serial finalizer.
+    saved["verified"] = True
+    write_json(RECEIPT, saved)
     entries = caches()
     if any(entry["key"] == saved["key"] and entry["ref"] == saved["ref"] for entry in entries):
         report("Verified generation already exists; no duplicate upload.")
         return
     report("Verified shared state ready for upload; repository capacity is managed by GitHub.")
+    output("key", saved["key"])
     output("save", "true")
 
 
-def confirm():
-    if not RECEIPT.exists() or os.environ["GITHUB_REF"] != "refs/heads/" + os.environ["DEFAULT_BRANCH"]:
-        return
-    saved = json.loads(RECEIPT.read_text())
-    if (saved["ref"] != os.environ["GITHUB_REF"] or
-            key_fingerprint(saved["key"]) != saved["fingerprint"] or
-            key_group(saved["key"]) != saved["group"] or
-            not scope_metadata_matches(saved["key"], saved)):
-        raise ValueError("State receipt identity differs")
-    active_groups = {item["group"] for item in json.loads(
-        os.environ.get("STATE_GROUPS", '{"include":[]}'))["include"]}
-    if active_groups and saved["group"] not in active_groups:
-        raise ValueError("Publisher group is absent from the active build plan")
+def confirm(saved, active_groups):
+    """Only retire older generations after a verified producer's cache is visible."""
     for delay in (0, 2, 5, 10):
         if delay:
             time.sleep(delay)
@@ -792,6 +783,16 @@ def finalize():
         for entry in caches():
             if (entry["key"], entry["ref"]) in rejected:
                 delete_entry(entry)
+    # Serialize retirement after all producers and consumers, including partial reruns.
+    groups = {item["group"] for item in json.loads(os.environ["STATE_GROUPS"])["include"]}
+    if os.environ["GITHUB_REF"] == "refs/heads/" + os.environ["DEFAULT_BRANCH"]:
+        for saved in load_receipts(entries, groups).values():
+            if (saved.get("verified") and saved["producer_attempt"] == os.environ["GITHUB_RUN_ATTEMPT"] and
+                    (saved["key"], saved["ref"]) not in rejected):
+                try:
+                    confirm(saved, groups)
+                except (OSError, KeyError, ValueError) as error:
+                    report(f"::warning::Cache retirement skipped: {error}")
     for entry in entries:
         if re.fullmatch(r"state-(?:payload-[0-9a-f]{64}|rejections-(?:tools-[0-9a-f]{64}|build-[A-Za-z0-9_.-]+))-[0-9]+",
                         entry["name"]):
@@ -807,12 +808,11 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("operation", choices=("configure", "plan", "group", "check-group", "compile",
                                             "restore", "snapshot", "receipt", "select",
-                                            "admit", "confirm", "finalize", "retire", "clean", "validate"))
+                                            "admit", "finalize", "retire", "clean", "validate"))
     parser.add_argument("--target")
     parser.add_argument("--targets", default="all")
     parser.add_argument("--group")
     parser.add_argument("--members", type=json.loads)
-    parser.add_argument("--publisher", action="store_true")
     args = parser.parse_args()
     if args.operation == "plan":
         plan(args.target)
@@ -825,9 +825,9 @@ def main():
     elif args.operation == "compile":
         compile_tools()
     elif args.operation == "receipt":
-        receipt(args.group, args.members)
+        receipt(args.group)
     elif args.operation == "select":
-        select(args.group, args.publisher)
+        select(args.group)
     elif args.operation == "clean":
         clean(json.loads(PLAN.read_text())["roots"])
     elif args.operation == "validate":

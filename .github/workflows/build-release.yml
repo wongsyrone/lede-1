@@ -156,7 +156,15 @@ jobs:
         if: steps.handoff.outputs.artifact-id != ''
         env:
           STATE_ARTIFACT_ID: ${{ steps.handoff.outputs.artifact-id }}
-        run: python3 .github/workflows/scripts/build_state_cache.py receipt --group "$STATE_GROUP" --members "$STATE_MEMBERS"
+        run: python3 .github/workflows/scripts/build_state_cache.py receipt --group "$STATE_GROUP"
+
+      - name: Verify Snapshot for Publication
+        id: admit
+        if: steps.handoff.outputs.artifact-id != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        continue-on-error: true
+        run: python3 .github/workflows/scripts/build_state_cache.py admit
 
       - name: Upload Producer Receipt
         if: steps.handoff.outputs.artifact-id != ''
@@ -166,6 +174,14 @@ jobs:
           path: .ci-state/receipt.json
           include-hidden-files: true
           retention-days: 7
+
+      - name: Save Shared Tools and Toolchain State
+        if: steps.admit.outputs.save == 'true'
+        uses: actions/cache/save@v5
+        continue-on-error: true
+        with:
+          path: .ci-state/cache
+          key: ${{ steps.admit.outputs.key }}
 
       - name: Upload Rejected Generations
         if: always()
@@ -191,59 +207,9 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  publish-cache:
-    name: Cache (${{ matrix.target }})
-    needs: [prepare, tools]
-    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.empty != 'true' }}
-    strategy:
-      fail-fast: false
-      max-parallel: 1
-      matrix: ${{ fromJson(needs.prepare.outputs.groups) }}
-    runs-on: ubuntu-latest
-    env:
-      DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      STATE_GROUP: ${{ matrix.group }}
-    steps:
-      - name: Checkout Source
-        uses: actions/checkout@v6
-
-      - name: Select Producer Receipt
-        id: select
-        run: python3 .github/workflows/scripts/build_state_cache.py select --group "$STATE_GROUP" --publisher
-
-      - name: Download Verified Snapshot
-        if: steps.select.outputs.artifact_id != ''
-        uses: actions/download-artifact@v7
-        continue-on-error: true
-        with:
-          artifact-ids: ${{ steps.select.outputs.artifact_id }}
-          path: .ci-state/cache
-          merge-multiple: true
-
-      - name: Verify Snapshot for Publication
-        id: admit
-        continue-on-error: true
-        run: python3 .github/workflows/scripts/build_state_cache.py admit
-
-      - name: Save Shared Tools and Toolchain State
-        if: steps.admit.outputs.save == 'true'
-        uses: actions/cache/save@v5
-        continue-on-error: true
-        with:
-          path: .ci-state/cache
-          key: ${{ steps.select.outputs.key }}
-
-      - name: Confirm New Generation before Retirement
-        if: ${{ always() && steps.select.outputs.key != '' }}
-        continue-on-error: true
-        env:
-          STATE_GROUPS: ${{ needs.prepare.outputs.groups }}
-        run: python3 .github/workflows/scripts/build_state_cache.py confirm
-
   build:
     name: Build (${{ matrix.target }})
-    needs: [prepare, tools, publish-cache]
+    needs: [prepare, tools]
     if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.empty != 'true' }}
     strategy:
       fail-fast: false
@@ -376,7 +342,7 @@ jobs:
 
   finalize-state:
     name: Retire Rejected State and Remove Temporary Handoffs
-    needs: [prepare, tools, publish-cache, build]
+    needs: [prepare, tools, build]
     if: ${{ always() && needs.prepare.result == 'success' && needs.prepare.outputs.empty != 'true' }}
     runs-on: ubuntu-latest
     steps:
@@ -385,6 +351,7 @@ jobs:
 
       - name: Finalize Shared State
         env:
+          STATE_GROUPS: ${{ needs.prepare.outputs.groups }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python3 .github/workflows/scripts/build_state_cache.py finalize
