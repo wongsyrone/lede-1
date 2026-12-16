@@ -3,6 +3,17 @@
 [ "$(uci -q get nikki.config)" = config ] || exit 0
 [ "$(uci -q get nikki.mixin)" = mixin ] || exit 0
 
+# Only migrate the two unmodified releases with the mixed rule-set/PTR key.
+yaml=/etc/nikki/profiles/default.yaml
+stock=0
+case "$(sha256sum "$yaml" 2>/dev/null | cut -d ' ' -f 1)" in
+    236e58f86dedb390811c6919a35aaea75125bf88f0d394ba480a650e44f93d94|\
+    26a3e266317d370aa4c2df7d7f9b8f407d436d2173ddee640f16a7fd5f0c7dee)
+        sed -i 's/    "rule-set:lan-domains,/    rule-set:lan-domains: [127.0.0.1:53]\n    "/' "$yaml" || exit 1
+        stock=1 ;;
+    @PROFILE_SHA256@) stock=1 ;;
+esac
+
 bypass='nikki.@router_access_control[0]'
 users=$(uci -q get "$bypass.user")
 cgroups=$(uci -q get "$bypass.cgroup")
@@ -44,9 +55,13 @@ if [ "$select_default" = 1 ] && [ "$(uci -q get nikki.config.enabled)" = 0 ]; th
 fi
 
 if [ "$profile" = 'file:default.yaml' ]; then
-    if [ "$(uci -q get nikki.mixin.dns_direct_nameserver_follow_policy)" != 1 ]; then
-        uci set nikki.mixin.dns_direct_nameserver_follow_policy='1' || exit 1
-        changed=1
+    # LuCI's Unmodified setting leaves both IPv6 values and DNS policy to the YAML.
+    if [ "$stock" = 1 ]; then
+        for key in ipv6 dns_ipv6 dns_direct_nameserver_follow_policy; do
+            uci -q get "nikki.mixin.$key" >/dev/null || continue
+            uci delete "nikki.mixin.$key" || exit 1
+            changed=1
+        done
     fi
     safe_paths=$(uci -q get nikki.procd.env_safe_paths)
     case ":$safe_paths:" in

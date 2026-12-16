@@ -3,7 +3,7 @@ include $(CURDIR)/rules.mk
 
 PKG_NAME:=nikki-profile-default
 PKG_VERSION:=$(or $(RULES_VERSION),2026.10.16)
-PKG_RELEASE:=5
+PKG_RELEASE:=6
 PKG_LICENSE:=GPL-3.0-only
 PKG_LICENSE_FILES:=LICENSE.rules
 PKG_FILE_DEPENDS:=$(CURDIR)/rules.mk
@@ -63,6 +63,7 @@ define Package/nikki-profile-default/install
 	$(foreach rule,$(RULE_NAMES),$(INSTALL_DATA) $(DL_DIR)/nikki-rule-$(RULES_REV)-$(rule).mrs $(1)/etc/nikki/run/providers/rule/$(rule).mrs;)
 	$(INSTALL_DIR) $(1)/etc/uci-defaults $(1)/usr/share/doc/nikki-profile-default
 	$(INSTALL_BIN) ./files/99_nikki-profile-default $(1)/etc/uci-defaults/99_nikki-profile-default
+	sed -i 's/@PROFILE_SHA256@/$(shell sha256sum ./files/default.yaml | cut -d" " -f1)/' $(1)/etc/uci-defaults/99_nikki-profile-default
 	$(INSTALL_DATA) ./LICENSE.rules $(1)/usr/share/doc/nikki-profile-default/LICENSE.rules
 	$(INSTALL_DATA) ./rules.mk $(1)/usr/share/doc/nikki-profile-default/rules.mk
 	$(INSTALL_DIR) $(1)/lib/upgrade/keep.d
