@@ -1,6 +1,7 @@
 Run from the luci-app-zerotier package directory:
 
 ```sh
+sh tests/test_init.sh
 python3 tests/test_hotplug.py
 node tests/test_views.js
 ucode -L "$PWD/tests/mocks" tests/test_rpc.uc
