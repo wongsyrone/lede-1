@@ -71,6 +71,10 @@ It splits the invalid combined LAN/PTR key in two known unmodified releases.
 For a customized copy, put `rule-set:lan-domains` and the private PTR suffixes
 in separate keys pointing to `127.0.0.1:53` before public classifications.
 
+Unclassified lookups, including those for direct connections, use Cloudflare
+and Google DoH through `dns-out`. If all proxies fail, these lookups can fail
+even for directly reachable sites. Explicit domestic DNS policies still apply.
+
 The default `dns-out` selection is `dns-auto`. With no healthy exit it can
 reject lookups. `DIRECT` is an intentional manual choice. Native proxy domains
 use the encrypted bootstrap pool without rule routing. If DNS `respect-rules`

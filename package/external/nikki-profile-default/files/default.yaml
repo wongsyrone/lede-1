@@ -56,7 +56,7 @@ dns:
     rule-set:lan-domains: &local-dns
     - 127.0.0.1:53
     "+.10.in-addr.arpa,+.168.192.in-addr.arpa,+.16.172.in-addr.arpa,+.17.172.in-addr.arpa,+.18.172.in-addr.arpa,+.19.172.in-addr.arpa,+.20.172.in-addr.arpa,+.21.172.in-addr.arpa,+.22.172.in-addr.arpa,+.23.172.in-addr.arpa,+.24.172.in-addr.arpa,+.25.172.in-addr.arpa,+.26.172.in-addr.arpa,+.27.172.in-addr.arpa,+.28.172.in-addr.arpa,+.29.172.in-addr.arpa,+.30.172.in-addr.arpa,+.31.172.in-addr.arpa,+.d.f.ip6.arpa,+.c.f.ip6.arpa": *local-dns
-    rule-set:gfw,greatfire,bytedance-!cn,geolocation-!cn,proxy-domains-extra:
+    rule-set:gfw,greatfire,bytedance-!cn,geolocation-!cn,proxy-domains-extra: &global-dns
     - https://1.1.1.1/dns-query#dns-out
     - https://8.8.8.8/dns-query#dns-out
     ? rule-set:geosite-private,cn,geolocation-cn,category-cdn-cn,category-httpdns-cn,apple-cn,icloud-cn,microsoft-cn,steam-cn,category-games-cn
@@ -65,8 +65,8 @@ dns:
       - https://doh.360.cn/dns-query
       - tls://dot.360.cn:853
     rule-set:dns1-domain-cn-real-ip: *cn-dns
-  nameserver: *cn-dns
-  direct-nameserver: *cn-dns
+  nameserver: *global-dns
+  direct-nameserver: *global-dns
   direct-nameserver-follow-policy: true
   listen: "[::]:1053"
 proxies: []
@@ -104,7 +104,8 @@ proxy-groups:
   - REJECT
   include-all-providers: true
   exclude-filter: &node-exclusions ^__guard_down__|剩|重置|到期|无法|更新|高倍率|域名
-  url: https://www.gstatic.com/generate_204
+  url: https://1.1.1.1/dns-query
+  expected-status: "200/400/415"
   interval: 120
   lazy: false
 - name: "\U0001F1ED\U0001F1F0 香港"
