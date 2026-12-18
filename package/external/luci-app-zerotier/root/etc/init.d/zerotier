@@ -65,9 +65,50 @@ prepare_home() {
 	fi
 }
 
+prepare_identity() (
+	local cfg="$1" file="$CONF_DIR/identity.secret" tmp="" secret public saved saved_public
+	umask 077
+	config_get saved "$cfg" secret
+	config_get saved_public "$cfg" public_portion
+
+	# config_get reads the snapshot from config_load, even after a UCI commit.
+	if [ -e "$file" ]; then
+		secret=$(cat "$file") || return 1
+	else
+		secret="$saved"
+		if [ -z "$secret" ]; then
+			secret=$(zerotier-idtool generate) || return 1
+		fi
+		tmp=$(mktemp "$CONF_DIR/.identity.XXXXXX") || return 1
+		trap 'rm -f "$tmp"' EXIT
+		printf '%s\n' "$secret" > "$tmp" || return 1
+	fi
+
+	public=$(zerotier-idtool getpublic "${tmp:-$file}") || return 1
+	local key="${secret#"$public":}"
+	[ "$key" != "$secret" ] && [ "${#key}" -eq 128 ] || return 1
+	case "$key" in *[!0-9a-fA-F]*) return 1;; esac
+	if [ -n "$tmp" ]; then
+		mv "$tmp" "$file" || return 1
+	else
+		chmod 600 "$file" || return 1
+	fi
+	if [ "$(cat "$CONF_DIR/identity.public" 2>/dev/null)" != "$public" ]; then
+		printf '%s\n' "$public" > "$CONF_DIR/identity.public" || return 1
+	fi
+	if [ "$saved" != "$secret" ] || [ "$saved_public" != "$public" ]; then
+		uci batch <<-EOF
+			set zerotier.$cfg.secret='$secret'
+			set zerotier.$cfg.public_portion='$public'
+			commit zerotier
+		EOF
+	fi
+)
+
+
 start_instance() {
 	local cfg="$1"
-	local public_portion port secret allowDNS allowDefault allowGlobal allowManaged
+	local port allowDNS allowDefault allowGlobal allowManaged
 	local args=""
 
 	if ! section_enabled "$cfg"; then
@@ -78,8 +119,6 @@ start_instance() {
 	prepare_home || return 1
 
 	config_get port $cfg 'port'
-	config_get secret $cfg 'secret'
-	config_get public_portion $cfg 'public_portion'
 	config_get_bool allowDNS "$cfg" 'allowDNS' 1
 	config_get_bool allowDefault "$cfg" 'allowDefault' 0
 	config_get_bool allowGlobal "$cfg" 'allowGlobal' 1
@@ -93,47 +132,10 @@ start_instance() {
 		args="$args -p${port}"
 	fi
 
-	old_secret=$(cat $CONF_DIR/identity.secret)
-	if [ -n "$old_secret" ]; then
-		echo "found old secret on $CONF_DIR"
-		uci set zerotier.$cfg.secret="$old_secret"
-		uci commit zerotier
-		# read secret again
-		config_get secret $cfg 'secret'
-		# extract public from private secret
-		zerotier-idtool getpublic $CONF_DIR/identity.secret > $CONF_DIR/identity.public
-		public="$(cat $CONF_DIR/identity.public)"
-		uci set zerotier.$cfg.public_portion="$public"
-		uci commit zerotier
-		# read public_portion again
-		config_get public_portion $cfg 'public_portion'
-	fi
-
-	if [ -z "$secret" ]; then
-		echo "Generate secret - please wait..."
-		local sf="/tmp/zt.$cfg.secret"
-
-		zerotier-idtool generate "$sf" > /dev/null
-		[ $? -ne 0 ] && return 1
-
-		secret="$(cat $sf)"
-		rm "$sf"
-
-		uci set zerotier.$cfg.secret="$secret"
-		uci commit zerotier
-	fi
-
-	if [ -n "$secret" ] && [ x"$old_secret" != x"$secret" ]; then
-		echo "old_secret and uci secret differ, saving to $CONF_DIR"
-		echo "$secret" > $CONF_DIR/identity.secret
-		# make sure there is not previous identity.public
-		rm -f $CONF_DIR/identity.public
-		# extract public from private secret
-		zerotier-idtool getpublic $CONF_DIR/identity.secret > $CONF_DIR/identity.public
-		public="$(cat $CONF_DIR/identity.public)"
-		uci set zerotier.$cfg.public_portion="$public"
-		uci commit zerotier
-	fi
+	prepare_identity "$cfg" || {
+		echo "zerotier init: cannot load or save node identity" >&2
+		return 1
+	}
 
 	add_join() {
 		join_network "$1"
