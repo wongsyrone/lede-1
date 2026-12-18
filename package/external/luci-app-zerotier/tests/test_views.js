@@ -58,7 +58,8 @@ async function main() {
 	await settings.view.load();
 	await settings.view.render();
 	assert.equal(settings.polls.length, 1);
-	assert.equal(settings.options.allowDNS.default, '1');
+	assert.equal(settings.options.allowDNS.default, '0');
+	assert.equal(settings.options.allowGlobal.default, '0');
 	assert.equal(settings.options.allowDefault.default, '0');
 	assert.equal(settings.options.secret.password, true);
 	assert.equal(settings.options.join.datatype, 'and(hexstring,length(16))');

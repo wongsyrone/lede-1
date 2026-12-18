@@ -13,3 +13,6 @@ They cover dynamic UDP listener ports and preserve the subnet forwarding/NAT set
 The RPC checks mock the ubus transport and execute the actual ucode plugin.
 The view checks mock LuCI's form, RPC and DOM APIs and execute the actual views.
 These checks do not replace testing rpcd and the LuCI pages in a running image.
+
+The init checks use a temporary home and mock UCI. Set ZT_REAL_IDTOOL=1
+to exercise an installed zerotier-idtool with a disposable identity.

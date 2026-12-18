@@ -1,9 +1,9 @@
 
 config zerotier sample_config
 	option enabled 0
-	option allowDNS 1
+	option allowDNS 0
 	option allowDefault 0
-	option allowGlobal 1
+	option allowGlobal 0
 	option allowManaged 1
 
 	#option port '9993'
@@ -17,9 +17,9 @@ config zerotier sample_config
 
 config zerotier openwrt_network
 	option enabled 0
-	option allowDNS 1
+	option allowDNS 0
 	option allowDefault 0
-	option allowGlobal 1
+	option allowGlobal 0
 	option allowManaged 1
 
 	# Generate secret on first start

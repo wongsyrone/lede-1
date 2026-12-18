@@ -31,9 +31,9 @@ return view.extend({
 
 		[
 			[ 'enabled', _('Enable'), '0' ],
-			[ 'allowDNS', _("Let ZeroTier modify the system's DNS settings"), '1' ],
+			[ 'allowDNS', _("Let ZeroTier modify the system's DNS settings"), '0' ],
 			[ 'allowDefault', _("Let ZeroTier modify the system's default route"), '0' ],
-			[ 'allowGlobal', _("Let ZeroTier manage IP addresses and route assignments that aren't in private ranges (rfc1918)"), '1' ],
+			[ 'allowGlobal', _("Let ZeroTier manage IP addresses and route assignments that aren't in private ranges (rfc1918)"), '0' ],
 			[ 'allowManaged', _('Let ZeroTier manage IP addresses and route assignments'), '1' ]
 		].forEach(function(option) {
 			var flag = s.option(form.Flag, option[0], option[1]);

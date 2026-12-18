@@ -62,3 +62,29 @@ prepare_identity test
 echo broken > "$file"
 if prepare_identity test 2>/dev/null; then exit 1; fi
 [ "$(cat "$file")" = broken ]
+
+first=0123456789abcdef
+second=0123456789abcdee
+config_get() { networks="$first $second"; }
+config_get_bool() { eval "$1=\${override:-$4}"; }
+dir=$CONF_DIR/networks.d
+mkdir -p "$dir"
+echo membership > "$dir/$first.conf"
+printf 'allowDNS=1\n allowDNS = 1\n# allowDNS=1\ncustom=keep' > "$dir/$first.local.conf"
+prepare_networks test
+prepare_networks test
+[ "$(cat "$dir/$first.conf")" = membership ]
+[ -f "$dir/$second.conf" ]
+for id in "$first" "$second"; do
+	[ "$(grep '^allow' "$dir/$id.local.conf")" = "allowDNS=0
+allowDefault=0
+allowGlobal=0
+allowManaged=1" ]
+done
+grep -qx 'custom=keep' "$dir/$first.local.conf"
+grep -qx '# allowDNS=1' "$dir/$first.local.conf"
+override=1
+prepare_networks test
+[ "$(grep -c '^allow.*=1$' "$dir/$second.local.conf")" = 4 ]
+first=../invalid
+if prepare_networks test; then exit 1; fi
